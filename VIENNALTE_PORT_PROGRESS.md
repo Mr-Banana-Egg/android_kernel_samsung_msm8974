@@ -11,27 +11,31 @@ working stock/3.4 boot image and recovery path available during bring-up.
 
 ## Implemented
 
-- Added and registered `qcom-msm8974-samsung-viennalte.dts`.
-- Enabled the MSM8974 eDP/MDP path, including the display graph, eDP supplies,
+- [x] Added and registered `qcom-msm8974-samsung-viennalte.dts`.
+- [x] Enabled the MSM8974 eDP/MDP path, including the display graph, eDP supplies,
   panel-enable and HPD GPIOs. `CONFIG_DRM_MSM_DP=y` is enabled.
-- Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
+- [x] Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
   for GPIO83/84, and added nodes for:
   - BMG160 gyroscope at `0x68`, IRQ GPIO74.
   - AK8963 magnetometer at `0x0c`, IRQ GPIO82.
   - CM3323 light sensor at `0x10`.
-- Enabled the BMG160 and CM3323 drivers; the AK8975 driver already supports
+- [x] Enabled the BMG160 and CM3323 drivers; the AK8975 driver already supports
   the AK8963 compatible and is enabled.
-- Added GPIO-key nodes for Home, Volume Down, Volume Up, and the hall-flip
+- [x] Added GPIO-key nodes for Home, Volume Down, Volume Up, and the hall-flip
   input, using the legacy board GPIO assignments.
-- Added Vienna SDCC1/eMMC, UART console, and the existing PMIC rail settings
+- [x] Added Vienna SDCC1/eMMC, UART console, and the existing PMIC rail settings
   to the board description.
+- [x] Published the work to `android13-5.15-viennalte`; see
+  [VIENNALTE_PORT_HISTORY.md](VIENNALTE_PORT_HISTORY.md) for the commit sequence.
 
 ## Build verification
 
-The ARM `zImage` and registered DTBs built successfully with the Vienna
-defconfig. The compiled Vienna DTB was checked to contain the three sensor
-compatibles and GPIO-key nodes. This verifies compilation and DT contents only;
-it does not verify electrical behavior or successful driver probe on hardware.
+- [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig.
+- [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
+  nodes.
+- [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
+  success and DT inspection do not establish electrical behavior or successful
+  driver probe on hardware.
 
 Example build using a versioned LLVM toolchain:
 
@@ -73,14 +77,28 @@ Expected outputs:
 - Android 13 userspace compatibility, BPF behavior, and graphics composition
   on this kernel/device have not been tested.
 
-## Next bring-up gates
+## Bring-up checklist
 
-1. Establish a safe lk2nd/fastboot and serial-console path; boot the kernel and
-   verify eMMC and USB ADB.
-2. Confirm Vienna-specific pin, regulator, and panel wiring on hardware. Bring
-   up the backlight before treating eDP as a working display.
-3. Verify Android init and `netd` with the selected kernel configuration.
-4. Test display composition, then port additional peripherals only after their
-   ACK driver bindings, power sequencing, and protocols are confirmed.
+- [ ] Preserve a working stock/3.4 boot image and recovery path.
+- [ ] Establish a safe lk2nd/fastboot and serial-console path.
+- [ ] Boot on device; verify UART, eMMC, USB ADB, and ramoops if available.
+- [ ] Confirm Vienna-specific GPIO, regulator, and sensor-bus wiring on hardware.
+- [ ] Port and validate the panel backlight/EEPROM support; then test eDP output.
+- [ ] Verify Android init and `netd` with this kernel configuration.
+- [ ] Test SurfaceFlinger composition; start with software GLES if needed.
+- [ ] Port additional peripherals only after ACK bindings, power sequencing,
+  and protocols are confirmed.
+- [ ] Record physical test results and update this checklist as each gate passes.
+
+## Peripheral backlog
+
+- [ ] maXTouch touchscreen: translate the binding and account for both legacy
+  power-enable GPIOs before enabling the node.
+- [ ] Wacom G5SP digitizer: verify ACK driver protocol and device-specific GPIOs.
+- [ ] PN547 NFC: establish driver/protocol compatibility; do not assume PN544
+  compatibility.
+- [ ] BMA255 accelerometer: identify a compatible ACK driver or port one.
+- [ ] QCA AR6004 over HSIC, WCD9320 audio, modem/RIL, camera/video, Krait DVFS,
+  thermal limits, charging, and remaining PMIC behavior.
 
 The stock/3.4 kernel remains the fallback until these gates pass.
