@@ -1,0 +1,86 @@
+# Vienna ACK 5.15 Port Progress
+
+**Status:** Experimental bring-up; not boot-tested on a physical SM-P905  
+**Target:** Samsung Galaxy Note Pro 12.2 (SM-P905 / viennalte), Android 13 / LineageOS 20, 32-bit ARM  
+**Kernel base:** Android Common Kernel `android13-5.15`  
+**Updated:** 2026-12-09
+
+This is a device-support port to ACK 5.15, not a forward port of the old Linux
+3.4 kernel. The 3.4 Vienna tree is being used as a hardware reference. Keep a
+working stock/3.4 boot image and recovery path available during bring-up.
+
+## Implemented
+
+- Added and registered `qcom-msm8974-samsung-viennalte.dts`.
+- Enabled the MSM8974 eDP/MDP path, including the display graph, eDP supplies,
+  panel-enable and HPD GPIOs. `CONFIG_DRM_MSM_DP=y` is enabled.
+- Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
+  for GPIO83/84, and added nodes for:
+  - BMG160 gyroscope at `0x68`, IRQ GPIO74.
+  - AK8963 magnetometer at `0x0c`, IRQ GPIO82.
+  - CM3323 light sensor at `0x10`.
+- Enabled the BMG160 and CM3323 drivers; the AK8975 driver already supports
+  the AK8963 compatible and is enabled.
+- Added GPIO-key nodes for Home, Volume Down, Volume Up, and the hall-flip
+  input, using the legacy board GPIO assignments.
+- Added Vienna SDCC1/eMMC, UART console, and the existing PMIC rail settings
+  to the board description.
+
+## Build verification
+
+The ARM `zImage` and registered DTBs built successfully with the Vienna
+defconfig. The compiled Vienna DTB was checked to contain the three sensor
+compatibles and GPIO-key nodes. This verifies compilation and DT contents only;
+it does not verify electrical behavior or successful driver probe on hardware.
+
+Example build using a versioned LLVM toolchain:
+
+```sh
+make O=out-vienna ARCH=arm CC=clang-14 HOSTCC=clang-14 lineage_viennalteeur_defconfig
+make O=out-vienna ARCH=arm CC=clang-14 HOSTCC=clang-14 \
+  LD=ld.lld-14 HOSTLD=ld.lld-14 AR=llvm-ar-14 NM=llvm-nm-14 \
+  OBJCOPY=llvm-objcopy-14 OBJDUMP=llvm-objdump-14 STRIP=llvm-strip-14 \
+  READELF=llvm-readelf-14 LLVM=1 CROSS_COMPILE=arm-linux-gnueabi- \
+  -j8 zImage dtbs
+```
+
+Expected outputs:
+
+- `out-vienna/arch/arm/boot/zImage`
+- `out-vienna/arch/arm/boot/dts/qcom-msm8974-samsung-viennalte.dtb`
+
+## Not yet ported or verified
+
+- **Boot and console:** No real-device boot, UART, eMMC, USB ADB, ramoops, or
+  lk2nd validation has been performed.
+- **Display:** eDP transport is described, but the Vienna external backlight
+  and EEPROM devices/drivers are not ported. Display output and brightness
+  have not been tested; the eDP rail/GPIO mapping is based on legacy board
+  data and is not hardware-verified.
+- **Touchscreen:** The legacy maXTouch device is at `0x4a`, but its two
+  touchscreen power-enable GPIOs and device-specific setup are not represented
+  by the current ACK binding.
+- **Wacom:** The G5SP digitizer at `0x56` uses legacy-specific controls; ACK's
+  Wacom driver compatibility with this device is unconfirmed.
+- **NFC:** PN547 at `0x2b` is not bound to ACK's PN544 HCI driver; protocol
+  compatibility has not been established.
+- **Other sensors:** The legacy BMA255 at `0x18` has no confirmed matching
+  driver in this port.
+- **Connectivity and multimedia:** QCA AR6004 Wi-Fi/HSIC, WCD9320 audio,
+  modem/RIL, camera, and video support are not ported.
+- **Power and performance:** Krait DVFS, thermal limits, charging, and
+  remaining PMIC behavior are not ported or validated.
+- Android 13 userspace compatibility, BPF behavior, and graphics composition
+  on this kernel/device have not been tested.
+
+## Next bring-up gates
+
+1. Establish a safe lk2nd/fastboot and serial-console path; boot the kernel and
+   verify eMMC and USB ADB.
+2. Confirm Vienna-specific pin, regulator, and panel wiring on hardware. Bring
+   up the backlight before treating eDP as a working display.
+3. Verify Android init and `netd` with the selected kernel configuration.
+4. Test display composition, then port additional peripherals only after their
+   ACK driver bindings, power sequencing, and protocols are confirmed.
+
+The stock/3.4 kernel remains the fallback until these gates pass.
