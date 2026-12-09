@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
  * kernel/power/autosleep.c
  *
@@ -26,14 +27,14 @@ static struct wakeup_source *autosleep_ws;
 static void try_to_suspend(struct work_struct *work)
 {
 	unsigned int initial_count, final_count;
-	int error = 0;
 
 	if (!pm_get_wakeup_count(&initial_count, true))
 		goto out;
 
 	mutex_lock(&autosleep_lock);
 
-	if (!pm_save_wakeup_count(initial_count)) {
+	if (!pm_save_wakeup_count(initial_count) ||
+		system_state != SYSTEM_RUNNING) {
 		mutex_unlock(&autosleep_lock);
 		goto out;
 	}
@@ -45,33 +46,21 @@ static void try_to_suspend(struct work_struct *work)
 	if (autosleep_state >= PM_SUSPEND_MAX)
 		hibernate();
 	else
-		error = pm_suspend(autosleep_state);
+		pm_suspend(autosleep_state);
 
 	mutex_unlock(&autosleep_lock);
-
-#ifdef CONFIG_SEC_PM
-	if (error)
-		goto out;
-#endif
 
 	if (!pm_get_wakeup_count(&final_count, false))
 		goto out;
 
 	/*
-	 * If the wakeup occured for an unknown reason, wait to prevent the
+	 * If the wakeup occurred for an unknown reason, wait to prevent the
 	 * system from trying to suspend and waking up in a tight loop.
 	 */
 	if (final_count == initial_count)
 		schedule_timeout_uninterruptible(HZ / 2);
 
  out:
-#ifdef CONFIG_SEC_PM
-	if (error) {
-		pr_info("PM: suspend returned(%d)\n", error);
-		schedule_timeout_uninterruptible(HZ / 2);
-	}
-#endif
-
 	queue_up_suspend_work();
 }
 
@@ -79,7 +68,7 @@ static DECLARE_WORK(suspend_work, try_to_suspend);
 
 void queue_up_suspend_work(void)
 {
-	if (!work_pending(&suspend_work) && autosleep_state > PM_SUSPEND_ON)
+	if (autosleep_state > PM_SUSPEND_ON)
 		queue_work(autosleep_wq, &suspend_work);
 }
 
@@ -114,10 +103,6 @@ int pm_autosleep_set_state(suspend_state_t state)
 
 	__pm_relax(autosleep_ws);
 
-#ifdef CONFIG_SEC_PM_DEBUG
-	wakeup_sources_stats_active();
-#endif
-
 	if (state > PM_SUSPEND_ON) {
 		pm_wakep_autosleep_enabled(true);
 		queue_up_suspend_work();
@@ -131,7 +116,7 @@ int pm_autosleep_set_state(suspend_state_t state)
 
 int __init pm_autosleep_init(void)
 {
-	autosleep_ws = wakeup_source_register("autosleep");
+	autosleep_ws = wakeup_source_register(NULL, "autosleep");
 	if (!autosleep_ws)
 		return -ENOMEM;
 

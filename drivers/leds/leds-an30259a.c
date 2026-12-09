@@ -1,1011 +1,373 @@
-/*
- * leds_an30259a.c - driver for panasonic AN30259A led control chip
- *
- * Copyright (C) 2012, Samsung Electronics Co. Ltd. All Rights Reserved.
- *
- * Contact: Kamaldeep Singla <kamal.singla@samsung.com>
- *
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; version 2 of the License.
- *
- */
-#include <linux/kernel.h>
-#include <linux/init.h>
-#include <linux/module.h>
-#include <linux/device.h>
+// SPDX-License-Identifier: GPL-2.0+
+//
+// Driver for Panasonic AN30259A 3-channel LED driver
+//
+// Copyright (c) 2018 Simon Shields <simon@lineageos.org>
+//
+// Datasheet:
+// https://www.alliedelec.com/m/d/a9d2b3ee87c2d1a535a41dd747b1c247.pdf
+
 #include <linux/i2c.h>
-#include <linux/delay.h>
-#include <linux/slab.h>
-#include <linux/fs.h>
-#include <linux/uaccess.h>
 #include <linux/leds.h>
-#include <linux/leds-an30259a.h>
-#include <linux/workqueue.h>
-#include <linux/wakelock.h>
-#include <linux/gpio.h>
+#include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/regmap.h>
 
-/* AN30259A register map */
-#define AN30259A_REG_SRESET		0x00
-#define AN30259A_REG_LEDON		0x01
-#define AN30259A_REG_SEL		0x02
+#define AN30259A_MAX_LEDS 3
 
-#define AN30259A_REG_LED1CC		0x03
-#define AN30259A_REG_LED2CC		0x04
-#define AN30259A_REG_LED3CC		0x05
+#define AN30259A_REG_SRESET 0x00
+#define AN30259A_LED_SRESET BIT(0)
 
-#define AN30259A_REG_LED1SLP		0x06
-#define AN30259A_REG_LED2SLP		0x07
-#define AN30259A_REG_LED3SLP		0x08
+/* LED power registers */
+#define AN30259A_REG_LED_ON 0x01
+#define AN30259A_LED_EN(x) BIT((x) - 1)
+#define AN30259A_LED_SLOPE(x) BIT(((x) - 1) + 4)
 
-#define AN30259A_REG_LED1CNT1		0x09
-#define AN30259A_REG_LED1CNT2		0x0a
-#define AN30259A_REG_LED1CNT3		0x0b
-#define AN30259A_REG_LED1CNT4		0x0c
+#define AN30259A_REG_LEDCC(x) (0x03 + ((x) - 1))
 
-#define AN30259A_REG_LED2CNT1		0x0d
-#define AN30259A_REG_LED2CNT2		0x0e
-#define AN30259A_REG_LED2CNT3		0x0f
-#define AN30259A_REG_LED2CNT4		0x10
+/* slope control registers */
+#define AN30259A_REG_SLOPE(x) (0x06 + ((x) - 1))
+#define AN30259A_LED_SLOPETIME1(x) (x)
+#define AN30259A_LED_SLOPETIME2(x) ((x) << 4)
 
-#define AN30259A_REG_LED3CNT1		0x11
-#define AN30259A_REG_LED3CNT2		0x12
-#define AN30259A_REG_LED3CNT3		0x13
-#define AN30259A_REG_LED3CNT4		0x14
-#define AN30259A_REG_MAX		0x15
-/* MASK */
-#define AN30259A_MASK_IMAX		0xc0
-#define AN30259A_MASK_DELAY		0xf0
-#define AN30259A_SRESET			0x01
-#define LED_SLOPE_MODE			0x10
-#define LED_ON				0x01
+#define AN30259A_REG_LEDCNT1(x) (0x09 + (4 * ((x) - 1)))
+#define AN30259A_LED_DUTYMAX(x) ((x) << 4)
+#define AN30259A_LED_DUTYMID(x) (x)
 
-#define DUTYMAX_MAX_VALUE		0x7f
-#define DUTYMIN_MIN_VALUE		0x00
-#define SLPTT_MAX_VALUE			7500
+#define AN30259A_REG_LEDCNT2(x) (0x0A + (4 * ((x) - 1)))
+#define AN30259A_LED_DELAY(x) ((x) << 4)
+#define AN30259A_LED_DUTYMIN(x) (x)
 
-#define AN30259A_TIME_UNIT		500
+/* detention time control (length of each slope step) */
+#define AN30259A_REG_LEDCNT3(x) (0x0B + (4 * ((x) - 1)))
+#define AN30259A_LED_DT1(x) (x)
+#define AN30259A_LED_DT2(x) ((x) << 4)
 
-#define LED_R_MASK			0x00ff0000
-#define LED_G_MASK			0x0000ff00
-#define LED_B_MASK			0x000000ff
-#define LED_R_SHIFT			16
-#define LED_G_SHIFT			8
-#define LED_IMAX_SHIFT			6
-#define AN30259A_CTN_RW_FLG		0x80
+#define AN30259A_REG_LEDCNT4(x) (0x0C + (4 * ((x) - 1)))
+#define AN30259A_LED_DT3(x) (x)
+#define AN30259A_LED_DT4(x) ((x) << 4)
 
-#define LED_MAX_CURRENT		0xFF
-#define LED_OFF				0x00
+#define AN30259A_REG_MAX 0x14
 
-#define	MAX_NUM_LEDS	3
+#define AN30259A_BLINK_MAX_TIME 7500 /* ms */
+#define AN30259A_SLOPE_RESOLUTION 500 /* ms */
 
-u8 LED_DYNAMIC_CURRENT = 0x28;
-u8 LED_LOWPOWER_MODE = 0x0;
+#define AN30259A_NAME "an30259a"
 
-u32 LED_R_CURRENT = 0x28;
-u32 LED_G_CURRENT = 0x28;
-u32 LED_B_CURRENT = 0x28;
+#define STATE_OFF 0
+#define STATE_KEEP 1
+#define STATE_ON 2
 
-u32 led_default_cur = 0x28;
-u32 led_lowpower_cur = 0x05;
-
-u32 led_offset[MAX_NUM_LEDS] = {0,};
-
-static struct an30259_led_conf led_conf[] = {
-	{
-		.name = "led_r",
-		.brightness = LED_OFF,
-		.max_brightness = 0,
-		.flags = 0,
-	}, {
-		.name = "led_g",
-		.brightness = LED_OFF,
-		.max_brightness = 0,
-		.flags = 0,
-	}, {
-		.name = "led_b",
-		.brightness = LED_OFF,
-		.max_brightness = 0,
-		.flags = 0,
-	}
-};
-
-enum an30259a_led_enum {
-	LED_R,
-	LED_G,
-	LED_B,
-};
-
-enum an30259a_pattern {
-	PATTERN_OFF,
-	CHARGING,
-	CHARGING_ERR,
-	MISSED_NOTI,
-	LOW_BATTERY,
-	FULLY_CHARGED,
-	POWERING,
-};
+struct an30259a;
 
 struct an30259a_led {
-	u8	channel;
-	u8	brightness;
-	struct led_classdev	cdev;
-	struct work_struct	brightness_work;
-	unsigned long delay_on_time_ms;
-	unsigned long delay_off_time_ms;
+	struct an30259a *chip;
+	struct fwnode_handle *fwnode;
+	struct led_classdev cdev;
+	u32 num;
+	u32 default_state;
+	bool sloping;
 };
 
-struct an30259a_data {
-	struct	i2c_client	*client;
-	struct	mutex	mutex;
-	struct	an30259a_led	leds[MAX_NUM_LEDS];
-	u8		shadow_reg[AN30259A_REG_MAX];
+struct an30259a {
+	struct mutex mutex; /* held when writing to registers */
+	struct i2c_client *client;
+	struct an30259a_led leds[AN30259A_MAX_LEDS];
+	struct regmap *regmap;
+	int num_leds;
 };
 
-struct i2c_client *b_client;
-
-#define SEC_LED_SPECIFIC
-#define LED_DEEP_DEBUG
-
-#ifdef SEC_LED_SPECIFIC
-struct device *led_dev;
-/*path : /sys/class/sec/led/led_pattern*/
-/*path : /sys/class/sec/led/led_blink*/
-/*path : /sys/class/sec/led/led_brightness*/
-/*path : /sys/class/leds/led_r/brightness*/
-/*path : /sys/class/leds/led_g/brightness*/
-/*path : /sys/class/leds/led_b/brightness*/
-#endif
-
-#if defined (CONFIG_SEC_FACTORY)
-#if defined (CONFIG_SEC_S_PROJECT)
-static int f_jig_cable;
-extern int get_lcd_attached(void);
-
-static int __init get_jig_cable_cmdline(char *mode)
+static int an30259a_brightness_set(struct led_classdev *cdev,
+				   enum led_brightness brightness)
 {
-	f_jig_cable = mode[0]-48;
-	return 0;
-}
-
-__setup( "uart_dbg=", get_jig_cable_cmdline);
-#endif
-#endif
-
-static void leds_on(enum an30259a_led_enum led, bool on, bool slopemode,
-					u8 ledcc);
-
-static inline struct an30259a_led *cdev_to_led(struct led_classdev *cdev)
-{
-	return container_of(cdev, struct an30259a_led, cdev);
-}
-
-#ifdef LED_DEEP_DEBUG
-static void an30259a_debug(struct i2c_client *client)
-{
-	struct an30259a_data *data = i2c_get_clientdata(client);
+	struct an30259a_led *led;
 	int ret;
-	u8 buff[21] = {0,};
-	ret = i2c_smbus_read_i2c_block_data(client,
-		AN30259A_REG_SRESET|AN30259A_CTN_RW_FLG,
-		sizeof(buff), buff);
-	if (ret != sizeof(buff)) {
-		dev_err(&data->client->dev,
-			"%s: failure on i2c_smbus_read_i2c_block_data\n",
-			__func__);
-	}
-	print_hex_dump(KERN_ERR, "an30259a: ",
-		DUMP_PREFIX_OFFSET, 32, 1, buff,
-		sizeof(buff), false);
-}
-#endif
+	unsigned int led_on;
 
-static int leds_i2c_write_all(struct i2c_client *client)
-{
-	struct an30259a_data *data = i2c_get_clientdata(client);
-	int ret;
+	led = container_of(cdev, struct an30259a_led, cdev);
+	mutex_lock(&led->chip->mutex);
 
-	/*we need to set all the configs setting first, then LEDON later*/
-	mutex_lock(&data->mutex);
-	ret = i2c_smbus_write_i2c_block_data(client,
-			AN30259A_REG_SEL | AN30259A_CTN_RW_FLG,
-			AN30259A_REG_MAX - AN30259A_REG_SEL,
-			&data->shadow_reg[AN30259A_REG_SEL]);
-	if (ret < 0) {
-		dev_err(&client->adapter->dev,
-			"%s: failure on i2c block write\n",
-			__func__);
-		goto exit;
-	}
-	ret = i2c_smbus_write_byte_data(client, AN30259A_REG_LEDON,
-					data->shadow_reg[AN30259A_REG_LEDON]);
-	if (ret < 0) {
-		dev_err(&client->adapter->dev,
-			"%s: failure on i2c byte write\n",
-			__func__);
-		goto exit;
-	}
-	mutex_unlock(&data->mutex);
-	return 0;
+	ret = regmap_read(led->chip->regmap, AN30259A_REG_LED_ON, &led_on);
+	if (ret)
+		goto error;
 
-exit:
-	mutex_unlock(&data->mutex);
-	return ret;
-}
-
-void an30259a_set_brightness(struct led_classdev *cdev,
-			enum led_brightness brightness)
-{
-		struct an30259a_led *led = cdev_to_led(cdev);
-		led->brightness = (u8)brightness;
-		schedule_work(&led->brightness_work);
-}
-
-static void an30259a_led_brightness_work(struct work_struct *work)
-{
-		struct i2c_client *client = b_client;
-		struct an30259a_led *led = container_of(work,
-				struct an30259a_led, brightness_work);
-		leds_on(led->channel, true, false, led->brightness);
-		leds_i2c_write_all(client);
-}
-
-/*
- * leds_set_slope_mode() sets correct values to corresponding shadow registers.
- * led: stands for LED_R or LED_G or LED_B.
- * delay: represents for starting delay time in multiple of .5 second.
- * dutymax: led at slope lighting maximum PWM Duty setting.
- * dutymid: led at slope lighting middle PWM Duty setting.
- * dutymin: led at slope lighting minimum PWM Duty Setting.
- * slptt1: total time of slope operation 1 and 2, in multiple of .5 second.
- * slptt2: total time of slope operation 3 and 4, in multiple of .5 second.
- * dt1: detention time at each step in slope operation 1, in multiple of 4ms.
- * dt2: detention time at each step in slope operation 2, in multiple of 4ms.
- * dt3: detention time at each step in slope operation 3, in multiple of 4ms.
- * dt4: detention time at each step in slope operation 4, in multiple of 4ms.
- */
-static void leds_set_slope_mode(struct i2c_client *client,
-				enum an30259a_led_enum led, u8 delay,
-				u8 dutymax, u8 dutymid, u8 dutymin,
-				u8 slptt1, u8 slptt2,
-				u8 dt1, u8 dt2, u8 dt3, u8 dt4)
-{
-	struct an30259a_data *data = i2c_get_clientdata(client);
-
-	data->shadow_reg[AN30259A_REG_LED1CNT1 + led * 4] =
-							dutymax << 4 | dutymid;
-	data->shadow_reg[AN30259A_REG_LED1CNT2 + led * 4] =
-							delay << 4 | dutymin;
-	data->shadow_reg[AN30259A_REG_LED1CNT3 + led * 4] = dt2 << 4 | dt1;
-	data->shadow_reg[AN30259A_REG_LED1CNT4 + led * 4] = dt4 << 4 | dt3;
-	data->shadow_reg[AN30259A_REG_LED1SLP + led] = slptt2 << 4 | slptt1;
-}
-
-static void leds_on(enum an30259a_led_enum led, bool on, bool slopemode,
-			u8 ledcc)
-{
-	struct an30259a_data *data = i2c_get_clientdata(b_client);
-
-	if (ledcc > 0)
-		ledcc += led_offset[led];
-
-	if (on)
-		data->shadow_reg[AN30259A_REG_LEDON] |= LED_ON << led;
-	else {
-		data->shadow_reg[AN30259A_REG_LEDON] &= ~(LED_ON << led);
-		data->shadow_reg[AN30259A_REG_LED1CNT2 + led * 4] &=
-							~AN30259A_MASK_DELAY;
-	}
-	if (slopemode)
-		data->shadow_reg[AN30259A_REG_LEDON] |= LED_SLOPE_MODE << led;
-	else
-		data->shadow_reg[AN30259A_REG_LEDON] &=
-						~(LED_SLOPE_MODE << led);
-
-	data->shadow_reg[AN30259A_REG_LED1CC + led] = ledcc;
-}
-
-static int leds_set_imax(struct i2c_client *client, u8 imax)
-{
-	int ret;
-	struct an30259a_data *data = i2c_get_clientdata(client);
-
-	data->shadow_reg[AN30259A_REG_SEL] &= ~AN30259A_MASK_IMAX;
-	data->shadow_reg[AN30259A_REG_SEL] |= imax << LED_IMAX_SHIFT;
-
-	ret = i2c_smbus_write_byte_data(client, AN30259A_REG_SEL,
-			data->shadow_reg[AN30259A_REG_SEL]);
-	if (ret < 0) {
-		dev_err(&client->adapter->dev,
-			"%s: failure on i2c write\n",
-			__func__);
-	}
-	return 0;
-}
-
-#ifdef SEC_LED_SPECIFIC
-static void an30259a_reset_register_work(struct work_struct *work)
-{
-	int retval;
-	struct i2c_client *client;
-	client = b_client;
-
-	leds_on(LED_R, false, false, 0);
-	leds_on(LED_G, false, false, 0);
-	leds_on(LED_B, false, false, 0);
-
-	retval = leds_i2c_write_all(client);
-	if (retval)
-		printk(KERN_WARNING "leds_i2c_write_all failed\n");
-}
-
-static void an30259a_start_led_pattern(int mode)
-{
-	int retval;
-	struct i2c_client *client;
-	struct work_struct *reset = 0;
-	client = b_client;
-
-	if (mode > POWERING)
-		return;
-	/* Set all LEDs Off */
-	an30259a_reset_register_work(reset);
-	if (mode == LED_OFF)
-		return;
-
-	/* Set to low power consumption mode */
-	if (LED_LOWPOWER_MODE == 1)
-		LED_DYNAMIC_CURRENT = (u8)led_lowpower_cur;
-	else
-		LED_DYNAMIC_CURRENT = (u8)led_default_cur;
-
-	switch (mode) {
-	/* leds_set_slope_mode(client, LED_SEL, DELAY,  MAX, MID, MIN,
-		SLPTT1, SLPTT2, DT1, DT2, DT3, DT4) */
-	case CHARGING:
-		pr_info("LED Battery Charging Pattern on\n");
-		leds_on(LED_R, true, false,
-					LED_DYNAMIC_CURRENT);
+	switch (brightness) {
+	case LED_OFF:
+		led_on &= ~AN30259A_LED_EN(led->num);
+		led_on &= ~AN30259A_LED_SLOPE(led->num);
+		led->sloping = false;
 		break;
-
-	case CHARGING_ERR:
-		pr_info("LED Battery Charging error Pattern on\n");
-		leds_on(LED_R, true, true,
-					LED_DYNAMIC_CURRENT);
-		leds_set_slope_mode(client, LED_R,
-				1, 15, 15, 0, 1, 1, 0, 0, 0, 0);
-		break;
-
-	case MISSED_NOTI:
-		pr_info("LED Missed Notifications Pattern on\n");
-		leds_on(LED_B, true, true,
-					LED_DYNAMIC_CURRENT);
-		leds_set_slope_mode(client, LED_B,
-					10, 15, 15, 0, 1, 10, 0, 0, 0, 0);
-		break;
-
-	case LOW_BATTERY:
-		pr_info("LED Low Battery Pattern on\n");
-		leds_on(LED_R, true, true,
-					LED_DYNAMIC_CURRENT);
-		leds_set_slope_mode(client, LED_R,
-					10, 15, 15, 0, 1, 10, 0, 0, 0, 0);
-		break;
-
-	case FULLY_CHARGED:
-		pr_info("LED full Charged battery Pattern on\n");
-		leds_on(LED_G, true, false,
-					LED_DYNAMIC_CURRENT);
-		break;
-
-	case POWERING:
-		pr_info("LED Powering Pattern on\n");
-		leds_on(LED_B, true, true, LED_DYNAMIC_CURRENT);
-		leds_set_slope_mode(client, LED_B,
-				0, 15, 12, 8, 2, 2, 3, 3, 3, 3);
-		break;
-
 	default:
-		return;
+		led_on |= AN30259A_LED_EN(led->num);
+		if (led->sloping)
+			led_on |= AN30259A_LED_SLOPE(led->num);
+		ret = regmap_write(led->chip->regmap,
+				   AN30259A_REG_LEDCNT1(led->num),
+				   AN30259A_LED_DUTYMAX(0xf) |
+				   AN30259A_LED_DUTYMID(0xf));
+		if (ret)
+			goto error;
 		break;
 	}
-	retval = leds_i2c_write_all(client);
-	if (retval)
-		printk(KERN_WARNING "leds_i2c_write_all failed\n");
+
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LED_ON, led_on);
+	if (ret)
+		goto error;
+
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LEDCC(led->num),
+			   brightness);
+
+error:
+	mutex_unlock(&led->chip->mutex);
+
+	return ret;
 }
 
-static void an30259a_set_led_blink(enum an30259a_led_enum led,
-					unsigned int delay_on_time,
-					unsigned int delay_off_time,
-					u8 brightness)
+static int an30259a_blink_set(struct led_classdev *cdev,
+			      unsigned long *delay_off, unsigned long *delay_on)
 {
-	struct i2c_client *client;
-	client = b_client;
+	struct an30259a_led *led;
+	int ret, num;
+	unsigned int led_on;
+	unsigned long off = *delay_off, on = *delay_on;
 
-	if (brightness == LED_OFF) {
-		leds_on(led, false, false, brightness);
-		return;
+	led = container_of(cdev, struct an30259a_led, cdev);
+
+	mutex_lock(&led->chip->mutex);
+	num = led->num;
+
+	/* slope time can only be a multiple of 500ms. */
+	if (off % AN30259A_SLOPE_RESOLUTION || on % AN30259A_SLOPE_RESOLUTION) {
+		ret = -EINVAL;
+		goto error;
 	}
 
-	if (brightness > LED_MAX_CURRENT)
-		brightness = LED_MAX_CURRENT;
-
-	if (led == LED_R)
-		LED_DYNAMIC_CURRENT = LED_R_CURRENT;
-	else if (led == LED_G)
-		LED_DYNAMIC_CURRENT = LED_G_CURRENT;
-	else if (led == LED_B)
-		LED_DYNAMIC_CURRENT = LED_B_CURRENT;
-
-	/* In user case, LED current is restricted */
-	brightness = (brightness * LED_DYNAMIC_CURRENT) / LED_MAX_CURRENT;
-
-	if (delay_on_time > SLPTT_MAX_VALUE)
-		delay_on_time = SLPTT_MAX_VALUE;
-
-	if (delay_off_time > SLPTT_MAX_VALUE)
-		delay_off_time = SLPTT_MAX_VALUE;
-
-	if (delay_off_time == LED_OFF) {
-		leds_on(led, true, false, brightness);
-		if (brightness == LED_OFF)
-			leds_on(led, false, false, brightness);
-		return;
-	} else
-		leds_on(led, true, true, brightness);
-
-	leds_set_slope_mode(client, led, 0, 15, 15, 0,
-				(delay_on_time + AN30259A_TIME_UNIT - 1) /
-				AN30259A_TIME_UNIT,
-				(delay_off_time + AN30259A_TIME_UNIT - 1) /
-				AN30259A_TIME_UNIT,
-				0, 0, 0, 0);
-}
-
-static ssize_t store_an30259a_led_lowpower(struct device *dev,
-					struct device_attribute *devattr,
-					const char *buf, size_t count)
-{
-	int retval;
-	u8 led_lowpower;
-	struct an30259a_data *data = dev_get_drvdata(dev);
-
-	retval = kstrtou8(buf, 0, &led_lowpower);
-	if (retval != 0) {
-		dev_err(&data->client->dev, "fail to get led_lowpower.\n");
-		return count;
+	/* up to a maximum of 7500ms. */
+	if (off > AN30259A_BLINK_MAX_TIME || on > AN30259A_BLINK_MAX_TIME) {
+		ret = -EINVAL;
+		goto error;
 	}
 
-	LED_LOWPOWER_MODE = led_lowpower;
-
-	printk(KERN_DEBUG "led_lowpower mode set to %i\n", led_lowpower);
-
-	return count;
-}
-
-static ssize_t store_an30259a_led_br_lev(struct device *dev,
-					struct device_attribute *devattr,
-					const char *buf, size_t count)
-{
-	int retval;
-	unsigned long brightness_lev;
-	struct i2c_client *client;
-	struct an30259a_data *data = dev_get_drvdata(dev);
-	client = b_client;
-
-	retval = kstrtoul(buf, 16, &brightness_lev);
-	if (retval != 0) {
-		dev_err(&data->client->dev, "fail to get led_br_lev.\n");
-		return count;
+	/* if no blink specified, default to 1 Hz. */
+	if (!off && !on) {
+		*delay_off = off = 500;
+		*delay_on = on = 500;
 	}
 
-	leds_set_imax(client, brightness_lev);
+	/* convert into values the HW will understand. */
+	off /= AN30259A_SLOPE_RESOLUTION;
+	on /= AN30259A_SLOPE_RESOLUTION;
 
-	return count;
+	/* duty min should be zero (=off), delay should be zero. */
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LEDCNT2(num),
+			   AN30259A_LED_DELAY(0) | AN30259A_LED_DUTYMIN(0));
+	if (ret)
+		goto error;
+
+	/* reset detention time (no "breathing" effect). */
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LEDCNT3(num),
+			   AN30259A_LED_DT1(0) | AN30259A_LED_DT2(0));
+	if (ret)
+		goto error;
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LEDCNT4(num),
+			   AN30259A_LED_DT3(0) | AN30259A_LED_DT4(0));
+	if (ret)
+		goto error;
+
+	/* slope time controls on/off cycle length. */
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_SLOPE(num),
+			   AN30259A_LED_SLOPETIME1(off) |
+			   AN30259A_LED_SLOPETIME2(on));
+	if (ret)
+		goto error;
+
+	/* Finally, enable slope mode. */
+	ret = regmap_read(led->chip->regmap, AN30259A_REG_LED_ON, &led_on);
+	if (ret)
+		goto error;
+
+	led_on |= AN30259A_LED_SLOPE(num) | AN30259A_LED_EN(led->num);
+
+	ret = regmap_write(led->chip->regmap, AN30259A_REG_LED_ON, led_on);
+
+	if (!ret)
+		led->sloping = true;
+error:
+	mutex_unlock(&led->chip->mutex);
+
+	return ret;
 }
 
-static ssize_t store_an30259a_led_pattern(struct device *dev,
-					struct device_attribute *devattr,
-					const char *buf, size_t count)
+static int an30259a_dt_init(struct i2c_client *client,
+			    struct an30259a *chip)
 {
-	int retval;
-	unsigned int mode = 0;
-	unsigned int type = 0;
-	struct an30259a_data *data = dev_get_drvdata(dev);
+	struct device_node *np = dev_of_node(&client->dev), *child;
+	int count, ret;
+	int i = 0;
+	const char *str;
+	struct an30259a_led *led;
 
-	retval = sscanf(buf, "%d %d", &mode, &type);
-
-	if (retval == 0) {
-		dev_err(&data->client->dev, "fail to get led_pattern mode.\n");
-		return count;
-	}
-
-	an30259a_start_led_pattern(mode);
-	printk(KERN_DEBUG "led pattern : %d is activated\n", mode);
-
-	return count;
-}
-
-static ssize_t store_an30259a_led_blink(struct device *dev,
-					struct device_attribute *devattr,
-					const char *buf, size_t count)
-{
-	int retval;
-	unsigned int led_brightness = 0;
-	unsigned int delay_on_time = 0;
-	unsigned int delay_off_time = 0;
-	struct an30259a_data *data = dev_get_drvdata(dev);
-	u8 led_r_brightness = 0;
-	u8 led_g_brightness = 0;
-	u8 led_b_brightness = 0;
-
-	retval = sscanf(buf, "0x%x %d %d", &led_brightness,
-				&delay_on_time, &delay_off_time);
-
-	if (retval == 0) {
-		dev_err(&data->client->dev, "fail to get led_blink value.\n");
-		return count;
-	}
-	/*Reset an30259a*/
-	an30259a_start_led_pattern(LED_OFF);
-
-	/*Set LED blink mode*/
-	led_r_brightness = ((u32)led_brightness & LED_R_MASK)
-					>> LED_R_SHIFT;
-	led_g_brightness = ((u32)led_brightness & LED_G_MASK)
-					>> LED_G_SHIFT;
-	led_b_brightness = ((u32)led_brightness & LED_B_MASK);
-
-	an30259a_set_led_blink(LED_R, delay_on_time,
-				delay_off_time, led_r_brightness);
-	an30259a_set_led_blink(LED_G, delay_on_time,
-				delay_off_time, led_g_brightness);
-	an30259a_set_led_blink(LED_B, delay_on_time,
-				delay_off_time, led_b_brightness);
-
-	leds_i2c_write_all(data->client);
-
-	printk(KERN_DEBUG "led_blink is called, Color:0x%X Brightness:%i\n",
-			led_brightness, LED_DYNAMIC_CURRENT);
-
-	return count;
-}
-
-
-static ssize_t store_led_r(struct device *dev,
-	struct device_attribute *devattr, const char *buf, size_t count)
-{
-	struct an30259a_data *data = dev_get_drvdata(dev);
-	int ret;
-	u8 brightness;
-
-	ret = kstrtou8(buf, 0, &brightness);
-	if (ret != 0) {
-		dev_err(&data->client->dev, "fail to get brightness.\n");
-		goto out;
-	}
-
-	if (brightness == 0)
-		leds_on(LED_R, false, false, 0);
-	else
-		leds_on(LED_R, true, false, brightness);
-
-	leds_i2c_write_all(data->client);
-	an30259a_debug(data->client);
-out:
-	return count;
-}
-
-static ssize_t store_led_g(struct device *dev,
-	struct device_attribute *devattr, const char *buf, size_t count)
-{
-	struct an30259a_data *data = dev_get_drvdata(dev);
-	int ret;
-	u8 brightness;
-
-	ret = kstrtou8(buf, 0, &brightness);
-	if (ret != 0) {
-		dev_err(&data->client->dev, "fail to get brightness.\n");
-		goto out;
-	}
-
-	if (brightness == 0)
-		leds_on(LED_G, false, false, 0);
-	else
-		leds_on(LED_G, true, false, brightness);
-
-	leds_i2c_write_all(data->client);
-	an30259a_debug(data->client);
-out:
-	return count;
-}
-
-static ssize_t store_led_b(struct device *dev,
-	struct device_attribute *devattr, const char *buf, size_t count)
-{
-	struct an30259a_data *data = dev_get_drvdata(dev);
-	int ret;
-	u8 brightness;
-
-	ret = kstrtou8(buf, 0, &brightness);
-	if (ret != 0) {
-		dev_err(&data->client->dev, "fail to get brightness.\n");
-		goto out;
-	}
-
-	if (brightness == 0)
-		leds_on(LED_B, false, false, 0);
-	else
-		leds_on(LED_B, true, false, brightness);
-
-	leds_i2c_write_all(data->client);
-	an30259a_debug(data->client);
-out:
-	return count;
-
-}
-#endif
-
-/* Added for led common class */
-static ssize_t led_delay_on_show(struct device *dev,
-			struct device_attribute *attr, char *buf)
-{
-	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	struct an30259a_led *led = cdev_to_led(led_cdev);
-
-	return snprintf(buf, 10, "%lu\n", led->delay_on_time_ms);
-}
-
-static ssize_t led_delay_on_store(struct device *dev,
-			struct device_attribute *attr,
-			const char *buf, size_t len)
-{
-	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	struct an30259a_led *led = cdev_to_led(led_cdev);
-	unsigned long time;
-
-	if (kstrtoul(buf, 0, &time))
+	count = of_get_available_child_count(np);
+	if (!count || count > AN30259A_MAX_LEDS)
 		return -EINVAL;
 
-	led->delay_on_time_ms = (int)time;
-	return len;
-}
+	for_each_available_child_of_node(np, child) {
+		u32 source;
 
-static ssize_t led_delay_off_show(struct device *dev,
-			struct device_attribute *attr, char *buf)
-{
-	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	struct an30259a_led *led = cdev_to_led(led_cdev);
-
-	return snprintf(buf, 10, "%lu\n", led->delay_off_time_ms);
-}
-
-static ssize_t led_delay_off_store(struct device *dev,
-			struct device_attribute *attr,
-			const char *buf, size_t len)
-{
-	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	struct an30259a_led *led = cdev_to_led(led_cdev);
-	unsigned long time;
-
-	if (kstrtoul(buf, 0, &time))
-		return -EINVAL;
-
-	led->delay_off_time_ms = (int)time;
-
-	return len;
-}
-
-static ssize_t led_blink_store(struct device *dev,
-			struct device_attribute *attr,
-			const char *buf, size_t len)
-{
-	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	struct an30259a_led *led = cdev_to_led(led_cdev);
-	unsigned long blink_set;
-
-	if (kstrtoul(buf, 0, &blink_set))
-		return -EINVAL;
-
-	if (!blink_set) {
-		led->delay_on_time_ms = LED_OFF;
-		an30259a_set_brightness(led_cdev, LED_OFF);
-	}
-
-	led_blink_set(led_cdev,
-		&led->delay_on_time_ms, &led->delay_off_time_ms);
-
-	return len;
-}
-
-/* permission for sysfs node */
-static DEVICE_ATTR(delay_on, 0644, led_delay_on_show, led_delay_on_store);
-static DEVICE_ATTR(delay_off, 0644, led_delay_off_show, led_delay_off_store);
-static DEVICE_ATTR(blink, 0644, NULL, led_blink_store);
-
-#ifdef SEC_LED_SPECIFIC
-/* below nodes is SAMSUNG specific nodes */
-static DEVICE_ATTR(led_r, 0664, NULL, store_led_r);
-static DEVICE_ATTR(led_g, 0664, NULL, store_led_g);
-static DEVICE_ATTR(led_b, 0664, NULL, store_led_b);
-/* led_pattern node permission is 664 */
-/* To access sysfs node from other groups */
-static DEVICE_ATTR(led_pattern, 0664, NULL, \
-					store_an30259a_led_pattern);
-static DEVICE_ATTR(led_blink, 0664, NULL, \
-					store_an30259a_led_blink);
-static DEVICE_ATTR(led_br_lev, 0664, NULL, \
-					store_an30259a_led_br_lev);
-static DEVICE_ATTR(led_lowpower, 0664, NULL, \
-					store_an30259a_led_lowpower);
-
-
-#endif
-static struct attribute *led_class_attrs[] = {
-	&dev_attr_delay_on.attr,
-	&dev_attr_delay_off.attr,
-	&dev_attr_blink.attr,
-	NULL,
-};
-
-static struct attribute_group common_led_attr_group = {
-	.attrs = led_class_attrs,
-};
-
-#ifdef SEC_LED_SPECIFIC
-static struct attribute *sec_led_attributes[] = {
-	&dev_attr_led_r.attr,
-	&dev_attr_led_g.attr,
-	&dev_attr_led_b.attr,
-	&dev_attr_led_pattern.attr,
-	&dev_attr_led_blink.attr,
-	&dev_attr_led_br_lev.attr,
-	&dev_attr_led_lowpower.attr,
-	NULL,
-};
-
-static struct attribute_group sec_led_attr_group = {
-	.attrs = sec_led_attributes,
-};
-#endif
-
-#ifdef CONFIG_OF
-static int an30259a_parse_dt(struct device *dev) {
-	struct device_node *np = dev->of_node;
-	int ret;
-	u32 read_dt_property;
-
-	ret = of_property_read_u32(np,
-			"an30259a,default_current", &led_default_cur);
-	if (ret < 0) {
-		led_default_cur = 0x28;
-		pr_warning("%s warning default dt parse[%d]\n", __func__, ret);
-	}
-
-	ret = of_property_read_u32(np,
-			"an30259a,lowpower_current", &led_lowpower_cur);
-	if (ret < 0) {
-		led_lowpower_cur = 0x05;
-		pr_warning("%s warning lowpower dt parse[%d]\n", __func__, ret);
-	}
-
-	ret = of_property_read_u32(np,
-			"an30259a,offset_current", &read_dt_property);
-	if (ret < 0) {
-		led_offset[LED_R] = 0;
-		led_offset[LED_G] = 0;
-		led_offset[LED_B] = 0;
-		pr_warning("%s warning offset dt parse[%d]\n", __func__, ret);
-	} else {
-		led_offset[LED_R] = ((read_dt_property >> LED_R_SHIFT) & 0xff);
-		led_offset[LED_G] = ((read_dt_property >> LED_G_SHIFT) & 0xff);
-		led_offset[LED_B] = (read_dt_property & 0xff);
-	}
-
-	pr_info("%s LED default 0x%x, lowpower 0x%x\n", __func__,
-			led_default_cur, led_lowpower_cur);
-	pr_info("%s LED R_off[0x%x] G_off[0x%x] B_off[0x%x]\n", __func__,
-			led_offset[LED_R], led_offset[LED_G], led_offset[LED_B]);
-	return 0;
-}
-#endif
-
-static int __devinit an30259a_initialize(struct i2c_client *client,
-					struct an30259a_led *led, int channel)
-{
-	struct an30259a_data *data = i2c_get_clientdata(client);
-	struct device *dev = &client->dev;
-	int ret;
-
-	/* reset an30259a*/
-	ret = i2c_smbus_write_byte_data(client, AN30259A_REG_SRESET,
-					AN30259A_SRESET);
-	if (ret < 0) {
-		dev_err(&client->adapter->dev,
-			"%s: failure on i2c write (reg = 0x%2x)\n",
-			__func__, AN30259A_REG_SRESET);
-		return ret;
-	}
-	ret = i2c_smbus_read_i2c_block_data(client,
-			AN30259A_REG_SRESET | AN30259A_CTN_RW_FLG,
-			AN30259A_REG_MAX, data->shadow_reg);
-	if (ret < 0) {
-		dev_err(&client->adapter->dev,
-			"%s: failure on i2c read block(ledxcc)\n",
-			__func__);
-		return ret;
-	}
-	led->channel = channel;
-	led->cdev.brightness_set = an30259a_set_brightness;
-	led->cdev.name = led_conf[channel].name;
-	led->cdev.brightness = led_conf[channel].brightness;
-	led->cdev.max_brightness = led_conf[channel].max_brightness;
-	led->cdev.flags = led_conf[channel].flags;
-
-	ret = led_classdev_register(dev, &led->cdev);
-
-	if (ret < 0) {
-		dev_err(dev, "can not register led channel : %d\n", channel);
-		return ret;
-	}
-
-	ret = sysfs_create_group(&led->cdev.dev->kobj,
-			&common_led_attr_group);
-
-	if (ret < 0) {
-		dev_err(dev, "can not register sysfs attribute\n");
-		return ret;
-	}
-
-	leds_set_imax(client, 0x00);
-
-	return 0;
-}
-
-static int __devinit an30259a_probe(struct i2c_client *client,
-	const struct i2c_device_id *id)
-{
-	struct an30259a_data *data;
-	int ret, i;
-
-	dev_err(&client->adapter->dev, "%s\n", __func__);
-	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
-		dev_err(&client->dev, "need I2C_FUNC_I2C.\n");
-		return -ENODEV;
-	}
- 
-	data = kzalloc(sizeof(*data), GFP_KERNEL);
-	if (!data) {
-		dev_err(&client->adapter->dev,
-			"failed to allocate driver data.\n");
-		return -ENOMEM;
-	}
-#ifdef CONFIG_OF
-	ret = an30259a_parse_dt(&client->dev);
-	if (ret) {
-		pr_err("[%s] an30259a parse dt failed\n", __func__);
-		kfree(data);
-		return ret;
-	}
-#endif
-
-	i2c_set_clientdata(client, data);
-	data->client = client;
-	b_client = client;
-
-	mutex_init(&data->mutex);
-	/* initialize LED */
-
-	LED_R_CURRENT = LED_G_CURRENT = LED_B_CURRENT = led_default_cur;
-	led_conf[0].max_brightness = LED_R_CURRENT;
-	led_conf[1].max_brightness = LED_G_CURRENT;
-	led_conf[2].max_brightness = LED_B_CURRENT;
-
-	for (i = 0; i < MAX_NUM_LEDS; i++) {
-
-		ret = an30259a_initialize(client, &data->leds[i], i);
-
-		if (ret < 0) {
-			dev_err(&client->adapter->dev, "failure on initialization\n");
-			goto exit;
+		ret = of_property_read_u32(child, "reg", &source);
+		if (ret != 0 || !source || source > AN30259A_MAX_LEDS) {
+			dev_err(&client->dev, "Couldn't read LED address: %d\n",
+				ret);
+			count--;
+			continue;
 		}
-		INIT_WORK(&(data->leds[i].brightness_work),
-				 an30259a_led_brightness_work);
+
+		led = &chip->leds[i];
+
+		led->num = source;
+		led->chip = chip;
+		led->fwnode = of_fwnode_handle(child);
+
+		if (!of_property_read_string(child, "default-state", &str)) {
+			if (!strcmp(str, "on"))
+				led->default_state = STATE_ON;
+			else if (!strcmp(str, "keep"))
+				led->default_state = STATE_KEEP;
+			else
+				led->default_state = STATE_OFF;
+		}
+
+		i++;
 	}
 
-#if defined (CONFIG_SEC_FACTORY)
-#if defined (CONFIG_SEC_S_PROJECT)
-	if ( (f_jig_cable == 0) && (get_lcd_attached() == 0) ) {
-		pr_info("%s:Factory MODE - No OCTA, Battery BOOTING\n", __func__);
-		leds_on(LED_R, true, false, LED_R_CURRENT);
-		leds_i2c_write_all(data->client);
-	}
-#endif
-#endif
+	if (!count)
+		return -EINVAL;
 
-#ifdef SEC_LED_SPECIFIC
-	led_dev = device_create(sec_class, NULL, 0, data, "led");
-	if (IS_ERR(led_dev)) {
-		dev_err(&client->dev,
-			"Failed to create device for samsung specific led\n");
-		ret = -ENODEV;
-		goto exit1;
+	chip->num_leds = i;
+
+	return 0;
+}
+
+static const struct regmap_config an30259a_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = AN30259A_REG_MAX,
+};
+
+static void an30259a_init_default_state(struct an30259a_led *led)
+{
+	struct an30259a *chip = led->chip;
+	int led_on, err;
+
+	switch (led->default_state) {
+	case STATE_ON:
+		led->cdev.brightness = LED_FULL;
+		break;
+	case STATE_KEEP:
+		err = regmap_read(chip->regmap, AN30259A_REG_LED_ON, &led_on);
+		if (err)
+			break;
+
+		if (!(led_on & AN30259A_LED_EN(led->num))) {
+			led->cdev.brightness = LED_OFF;
+			break;
+		}
+		regmap_read(chip->regmap, AN30259A_REG_LEDCC(led->num),
+			    &led->cdev.brightness);
+		break;
+	default:
+		led->cdev.brightness = LED_OFF;
 	}
-	ret = sysfs_create_group(&led_dev->kobj, &sec_led_attr_group);
-	if (ret) {
-		dev_err(&client->dev,
-			"Failed to create sysfs group for samsung specific led\n");
+
+	an30259a_brightness_set(&led->cdev, led->cdev.brightness);
+}
+
+static int an30259a_probe(struct i2c_client *client)
+{
+	struct an30259a *chip;
+	int i, err;
+
+	chip = devm_kzalloc(&client->dev, sizeof(*chip), GFP_KERNEL);
+	if (!chip)
+		return -ENOMEM;
+
+	err = an30259a_dt_init(client, chip);
+	if (err < 0)
+		return err;
+
+	mutex_init(&chip->mutex);
+	chip->client = client;
+	i2c_set_clientdata(client, chip);
+
+	chip->regmap = devm_regmap_init_i2c(client, &an30259a_regmap_config);
+
+	if (IS_ERR(chip->regmap)) {
+		err = PTR_ERR(chip->regmap);
+		dev_err(&client->dev, "Failed to allocate register map: %d\n",
+			err);
 		goto exit;
 	}
-#endif
-	return ret;
 
-#ifdef SEC_LED_SPECIFIC
-exit1:
-   device_destroy(sec_class, 0);
-#endif
+	for (i = 0; i < chip->num_leds; i++) {
+		struct led_init_data init_data = {};
+
+		an30259a_init_default_state(&chip->leds[i]);
+		chip->leds[i].cdev.brightness_set_blocking =
+			an30259a_brightness_set;
+		chip->leds[i].cdev.blink_set = an30259a_blink_set;
+
+		init_data.fwnode = chip->leds[i].fwnode;
+		init_data.devicename = AN30259A_NAME;
+		init_data.default_label = ":";
+
+		err = devm_led_classdev_register_ext(&client->dev,
+						 &chip->leds[i].cdev,
+						 &init_data);
+		if (err < 0)
+			goto exit;
+	}
+	return 0;
+
 exit:
-	mutex_destroy(&data->mutex);
-	kfree(data);
-	return ret;
+	mutex_destroy(&chip->mutex);
+	return err;
 }
 
-static int __devexit an30259a_remove(struct i2c_client *client)
+static int an30259a_remove(struct i2c_client *client)
 {
-	struct an30259a_data *data = i2c_get_clientdata(client);
-	int i;
-	dev_dbg(&client->adapter->dev, "%s\n", __func__);
-#ifdef SEC_LED_SPECIFIC
-	sysfs_remove_group(&led_dev->kobj, &sec_led_attr_group);
-#endif
-	for (i = 0; i < MAX_NUM_LEDS; i++) {
-		sysfs_remove_group(&data->leds[i].cdev.dev->kobj,
-						&common_led_attr_group);
-		led_classdev_unregister(&data->leds[i].cdev);
-		cancel_work_sync(&data->leds[i].brightness_work);
-	}
-	mutex_destroy(&data->mutex);
-	kfree(data);
+	struct an30259a *chip = i2c_get_clientdata(client);
+
+	mutex_destroy(&chip->mutex);
+
 	return 0;
 }
 
-static struct i2c_device_id an30259a_id[] = {
-	{"an30259a", 0},
-	{},
+static const struct of_device_id an30259a_match_table[] = {
+	{ .compatible = "panasonic,an30259a", },
+	{ /* sentinel */ },
 };
 
+MODULE_DEVICE_TABLE(of, an30259a_match_table);
+
+static const struct i2c_device_id an30259a_id[] = {
+	{ "an30259a", 0 },
+	{ /* sentinel */ },
+};
 MODULE_DEVICE_TABLE(i2c, an30259a_id);
 
-static struct of_device_id an30259a_match_table[] = {
-	{ .compatible = "an30259a,led",},
-	{ },
-};
-
-static struct i2c_driver an30259a_i2c_driver = {
+static struct i2c_driver an30259a_driver = {
 	.driver = {
-		.owner	= THIS_MODULE,
-		.name	= "an30259a",
-		.of_match_table = an30259a_match_table,
+		.name = "leds-an30259a",
+		.of_match_table = of_match_ptr(an30259a_match_table),
 	},
+	.probe_new = an30259a_probe,
+	.remove = an30259a_remove,
 	.id_table = an30259a_id,
-	.probe = an30259a_probe,
-	.remove = __devexit_p(an30259a_remove),
 };
 
-static int __init an30259a_init(void)
-{
-	return i2c_add_driver(&an30259a_i2c_driver);
-}
+module_i2c_driver(an30259a_driver);
 
-static void __exit an30259a_exit(void)
-{
-	i2c_del_driver(&an30259a_i2c_driver);
-}
-
-module_init(an30259a_init);
-module_exit(an30259a_exit);
-
+MODULE_AUTHOR("Simon Shields <simon@lineageos.org>");
 MODULE_DESCRIPTION("AN30259A LED driver");
-MODULE_AUTHOR("Kamaldeep Singla <kamal.singla@samsung.com");
 MODULE_LICENSE("GPL v2");

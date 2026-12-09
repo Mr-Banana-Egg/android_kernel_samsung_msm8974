@@ -1,10 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
 #
 # Makefile for kernel SPMI framework.
 #
-obj-$(CONFIG_SPMI)			+= spmi.o spmi-resources.o
-obj-$(CONFIG_SPMI_MSM_PMIC_ARB)		+= spmi-pmic-arb.o
-obj-$(CONFIG_MSM_QPNP_INT)		+= qpnp-int.o
+obj-$(CONFIG_SPMI)	+= spmi.o
 
-ifdef CONFIG_DEBUG_FS
-obj-$(CONFIG_SPMI)			+= spmi-dbgfs.o
-endif
+obj-$(CONFIG_SPMI_HISI3670)	+= hisi-spmi-controller.o
+obj-$(CONFIG_SPMI_MSM_PMIC_ARB)	+= spmi-pmic-arb.o

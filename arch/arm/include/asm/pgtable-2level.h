@@ -1,14 +1,13 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  *  arch/arm/include/asm/pgtable-2level.h
  *
  *  Copyright (C) 1995-2002 Russell King
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 #ifndef _ASM_PGTABLE_2LEVEL_H
 #define _ASM_PGTABLE_2LEVEL_H
+
+#define __PAGETABLE_PMD_FOLDED 1
 
 /*
  * Hardware-wise, we have a two level page table structure, where the first
@@ -68,11 +67,6 @@
  * until either the TLB entry is evicted under pressure, or a context
  * switch which changes the user space mapping occurs.
  */
-#ifdef CONFIG_TIMA_RKP
-#include <asm/tlbflush.h>
-#include <asm/cp15.h>
-#endif
-
 #define PTRS_PER_PTE		512
 #define PTRS_PER_PMD		1
 #define PTRS_PER_PGD		2048
@@ -80,6 +74,8 @@
 #define PTE_HWTABLE_PTRS	(PTRS_PER_PTE)
 #define PTE_HWTABLE_OFF		(PTE_HWTABLE_PTRS * sizeof(pte_t))
 #define PTE_HWTABLE_SIZE	(PTRS_PER_PTE * sizeof(u32))
+
+#define MAX_POSSIBLE_PHYSMEM_BITS	32
 
 /*
  * PMD_SHIFT determines the size of the area a second-level page table can map
@@ -120,18 +116,48 @@
  * The PTE table pointer refers to the hardware entries; the "Linux"
  * entries are stored 1024 bytes below.
  */
+#define L_PTE_VALID		(_AT(pteval_t, 1) << 0)		/* Valid */
 #define L_PTE_PRESENT		(_AT(pteval_t, 1) << 0)
 #define L_PTE_YOUNG		(_AT(pteval_t, 1) << 1)
-#define L_PTE_FILE		(_AT(pteval_t, 1) << 2)	/* only when !PRESENT */
 #define L_PTE_DIRTY		(_AT(pteval_t, 1) << 6)
 #define L_PTE_RDONLY		(_AT(pteval_t, 1) << 7)
 #define L_PTE_USER		(_AT(pteval_t, 1) << 8)
 #define L_PTE_XN		(_AT(pteval_t, 1) << 9)
 #define L_PTE_SHARED		(_AT(pteval_t, 1) << 10)	/* shared(v6), coherent(xsc3) */
+#define L_PTE_NONE		(_AT(pteval_t, 1) << 11)
 
 /*
  * These are the memory types, defined to be compatible with
- * pre-ARMv6 CPUs cacheable and bufferable bits:   XXCB
+ * pre-ARMv6 CPUs cacheable and bufferable bits: n/a,n/a,C,B
+ * ARMv6+ without TEX remapping, they are a table index.
+ * ARMv6+ with TEX remapping, they correspond to n/a,TEX(0),C,B
+ *
+ * MT type		Pre-ARMv6	ARMv6+ type / cacheable status
+ * UNCACHED		Uncached	Strongly ordered
+ * BUFFERABLE		Bufferable	Normal memory / non-cacheable
+ * WRITETHROUGH		Writethrough	Normal memory / write through
+ * WRITEBACK		Writeback	Normal memory / write back, read alloc
+ * MINICACHE		Minicache	N/A
+ * WRITEALLOC		Writeback	Normal memory / write back, write alloc
+ * DEV_SHARED		Uncached	Device memory (shared)
+ * DEV_NONSHARED	Uncached	Device memory (non-shared)
+ * DEV_WC		Bufferable	Normal memory / non-cacheable
+ * DEV_CACHED		Writeback	Normal memory / write back, read alloc
+ * VECTORS		Variable	Normal memory / variable
+ *
+ * All normal memory mappings have the following properties:
+ * - reads can be repeated with no side effects
+ * - repeated reads return the last value written
+ * - reads can fetch additional locations without side effects
+ * - writes can be repeated (in certain cases) with no side effects
+ * - writes can be merged before accessing the target
+ * - unaligned accesses can be supported
+ *
+ * All device mappings have the following properties:
+ * - no access speculation
+ * - no repetition (eg, on return from an exception)
+ * - number, order and size of accesses are maintained
+ * - unaligned accesses are "unpredictable"
  */
 #define L_PTE_MT_UNCACHED	(_AT(pteval_t, 0x00) << 2)	/* 0000 */
 #define L_PTE_MT_BUFFERABLE	(_AT(pteval_t, 0x01) << 2)	/* 0001 */
@@ -153,166 +179,65 @@
  * the pud: the pud entry is never bad, always exists, and can't be set or
  * cleared.
  */
-#define pud_none(pud)		(0)
-#define pud_bad(pud)		(0)
-#define pud_present(pud)	(1)
-#define pud_clear(pudp)		do { } while (0)
-#define set_pud(pud,pudp)	do { } while (0)
+static inline int pud_none(pud_t pud)
+{
+	return 0;
+}
+
+static inline int pud_bad(pud_t pud)
+{
+	return 0;
+}
+
+static inline int pud_present(pud_t pud)
+{
+	return 1;
+}
+
+static inline void pud_clear(pud_t *pudp)
+{
+}
+
+static inline void set_pud(pud_t *pudp, pud_t pud)
+{
+}
 
 static inline pmd_t *pmd_offset(pud_t *pud, unsigned long addr)
 {
 	return (pmd_t *)pud;
 }
+#define pmd_offset pmd_offset
 
+#define pmd_large(pmd)		(pmd_val(pmd) & 2)
+#define pmd_leaf(pmd)		(pmd_val(pmd) & 2)
 #define pmd_bad(pmd)		(pmd_val(pmd) & 2)
+#define pmd_present(pmd)	(pmd_val(pmd))
 
-#ifdef  CONFIG_TIMA_RKP_L1_TABLES
-#if __GNUC__ >= 4 && __GNUC_MINOR__ >= 6
-        asm(".arch_extension sec");
-#endif
-#endif
-
-#ifdef	CONFIG_TIMA_RKP_L1_TABLES
-
-static inline void copy_pmd(pmd_t *pmdpd, pmd_t *pmdps)
-{
-	unsigned long cmd_id = 0x3f809221;
-	unsigned long tima_wr_out;
-	unsigned long pmd_base;
-
-	cpu_dcache_clean_area(pmdpd, 8);
-	__asm__ __volatile__ (
-		"stmfd  sp!,{r0, r8-r11}\n"
-		"mov   	r11, r0\n"
-		"mov    r0, %1\n"
-		"mov	r8, %2\n"
-		"mov    r9, %3\n"
-		"mov    r10, %4\n"
-		"mcr    p15, 0, r8, c7, c14, 1\n"
-		"add    r8, r8, #4\n"
-		"mcr    p15, 0, r8, c7, c14, 1\n"
-		"dsb\n"
-		"smc    #9\n"
-		"sub    r8, r8, #4\n"
-		"mcr    p15, 0, r8, c7, c6,  1\n"
-		"dsb\n"
-		"mov    %0, r10\n"
-		"add    r8, r8, #4\n"
-		"mcr    p15, 0, r8, c7, c6,  1\n"
-		"dsb\n"
-		"mov    r0, #0\n"
-		"mcr    p15, 0, r0, c8, c3, 0\n"
-		"dsb\n"
-		"isb\n"
-		"pop    {r0, r8-r11}\n"
-		:"=r"(tima_wr_out):"r"(cmd_id),"r"((unsigned long)pmdpd),"r"(pmdps[0]),"r"(pmdps[1]):"r0","r8","r9","r10","r11","cc");
-		
-		if (pmdpd[0] != pmdps[0] || pmdpd[1] != pmdps[1]) {
-			printk(KERN_ERR"TIMA: pmdpd[0] %lx != pmdps[0] %lx -- pmdpd[1] %lx != pmdps[1] %lx in tima_wr_out = %lx\n",
-					(unsigned long) pmdpd[0], (unsigned long) pmdps[0], (unsigned long) pmdpd[1], (unsigned long) pmdps[1], tima_wr_out);
-		}
-		flush_pmd_entry(pmdpd);
-
-		pmd_base = ((unsigned long)pmdpd) & (~0x3fff);
-		tima_verify_state(pmd_base, pmdps[0], 1, 0);
-		tima_verify_state(pmd_base + 0x1000, pmdps[0], 1, 0);
-		tima_verify_state(pmd_base + 0x2000, pmdps[0], 1, 0);
-		tima_verify_state(pmd_base + 0x3000, pmdps[0], 1, 0);
-}
-#else
 #define copy_pmd(pmdpd,pmdps)		\
 	do {				\
 		pmdpd[0] = pmdps[0];	\
 		pmdpd[1] = pmdps[1];	\
 		flush_pmd_entry(pmdpd);	\
 	} while (0)
-#endif
 
-#ifdef  CONFIG_TIMA_RKP_L1_TABLES
-#if __GNUC__ >= 4 && __GNUC_MINOR__ >= 6
-        asm(".arch_extension sec");
-#endif
-#endif
-
-#ifdef CONFIG_TIMA_RKP
-extern void cpu_v7_tima_iommu_opt(unsigned long start,
-					unsigned long end, unsigned long pgd);
-#endif 
-
-#ifdef  CONFIG_TIMA_RKP_L1_TABLES
-static inline void pmd_clear(pmd_t *pmdp)
-{
-	unsigned long cmd_id =  0x3f80a221;
-	unsigned long tima_wr_out;
-
-	cpu_dcache_clean_area(pmdp, 8);	
-	__asm__ __volatile__ (
-		"stmfd  sp!,{r0, r1, r11}\n"
-		"mov   	r11, r0\n"
-		"mov    r0, %1\n"
-		"mov	r1, %2\n"
-		"mcr    p15, 0, r1, c7, c14, 1\n"
-		"add    r1, r1, #4\n"
-		"mcr    p15, 0, r1, c7, c14, 1\n"
-		"dsb\n"
-		"smc    #10\n"
-		"mcr    p15, 0, r1, c7, c6,  1\n"
-		"dsb\n"
-		"sub    r1, r1, #4\n"
-		"mcr    p15, 0, r1, c7, c6,  1\n"
-		"dsb\n"
-		"ldr    r0, [r1]\n"
-		"mov    %0, r0\n"
-		"mov    r0, #0\n"
-		"mcr    p15, 0, r0, c8, c3, 0\n"
-		"dsb\n"
-		"isb\n"
-		"pop    {r0, r1, r11}\n"
-		:"=r"(tima_wr_out):"r"(cmd_id),"r"((unsigned long)pmdp):"r0","r1","r11","cc");
-		 
-		if (pmdp[0] != 0 || pmdp[1] != 0 || tima_wr_out!=0)
-			printk(KERN_ERR"pmdp[0] %lx - pmdp[1] %lx in tima_wr_out = %lx\n", (unsigned long)pmdp[0], (unsigned long)pmdp[1], tima_wr_out);
-		clean_pmd_entry(pmdp);
-}
-#else
 #define pmd_clear(pmdp)			\
 	do {				\
 		pmdp[0] = __pmd(0);	\
 		pmdp[1] = __pmd(0);	\
 		clean_pmd_entry(pmdp);	\
 	} while (0)
-#endif
-
-#ifdef CONFIG_TIMA_RKP_L2_GROUP 
-extern int cpu_v7_timal2group_set_pte_ext(pte_t *ptep, pte_t pte, unsigned int ext,
-		 	unsigned long tima_l2group_entry_ptr);
-extern void cpu_v7_timal2group_set_pte_commit(void *tima_l2group_entry_ptr,
-					unsigned long tima_l2group_entries_count);
-
-#endif /* CONFIG_TIMA_RKP_L2_GROUP */
 
 /* we don't need complex calculations here as the pmd is folded into the pgd */
 #define pmd_addr_end(addr,end) (end)
 
-#ifdef CONFIG_TIMA_RKP_L2_TABLES
-static inline void set_pte_ext(pte_t *ptep,pte_t pte,unsigned int ext)
-{
-	if (tima_is_pg_protected((unsigned long) ptep) == 0)
-		cpu_set_pte_ext(ptep,pte,ext);
-	else
-		cpu_tima_set_pte_ext(ptep,pte,ext);
-}
-#else
 #define set_pte_ext(ptep,pte,ext) cpu_set_pte_ext(ptep,pte,ext)
-#endif
 
-#ifdef CONFIG_TIMA_RKP_LAZY_MMU
-
-#define TIMA_LAZY_MMU_CMDID  0x25
-#define TIMA_LAZY_MMU_START  0
-#define TIMA_LAZY_MMU_STOP   1
-
-#endif
+/*
+ * We don't have huge page support for short descriptors, for the moment
+ * define empty stubs for use by pin_page_for_write.
+ */
+#define pmd_hugewillfault(pmd)	(0)
+#define pmd_thp_or_huge(pmd)	(0)
 
 #endif /* __ASSEMBLY__ */
 

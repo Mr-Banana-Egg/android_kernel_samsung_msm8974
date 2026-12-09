@@ -1,7 +1,4 @@
-/* 2MB large area for motherboard's peripherals static mapping */
-#define V2M_PERIPH 0xf8000000
+bool vexpress_smp_init_ops(void);
+void vexpress_flags_set(u32 data);
 
-/* Tile's peripherals static mappings should start here */
-#define V2T_PERIPH 0xf8200000
-
-void vexpress_dt_smp_map_io(void);
+extern const struct smp_operations vexpress_smp_dt_ops;
