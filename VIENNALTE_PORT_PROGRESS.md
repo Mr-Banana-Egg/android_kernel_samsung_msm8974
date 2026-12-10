@@ -28,22 +28,43 @@ working stock/3.4 boot image and recovery path available during bring-up.
   input, using the legacy board GPIO assignments.
 - [x] Added Vienna SDCC1/eMMC, UART console, and the existing PMIC rail settings
   to the board description.
+- [x] Started the broader MSM8974 board-DTB port with an ACK-compatible
+  Samsung HLTE global rev0.9 target. This is a separate Note 3 board port, not
+  Vienna support.
 - [x] Published the work to `android13-5.15-viennalte`; see
   [VIENNALTE_PORT_HISTORY.md](VIENNALTE_PORT_HISTORY.md) for the commit sequence.
 
 ## Build verification
 
-- [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig.
-- [x] The build produced 35 ARM DTBs, including ten MSM8974 variants:
+- [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig,
+  including the HLTE rev0.9 target.
+- [x] The latest build produced 36 ARM DTBs, including eleven MSM8974 variants:
   Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and three Sony
-  Xperia variants (amami, castor, honami), plus Vienna `r00`, `r10`, and `r12`.
+  Xperia variants (amami, castor, honami), Vienna `r00`, `r10`, and `r12`, and
+  Samsung HLTE rev0.9.
   The unrelated device DTBs are build coverage only; do not substitute them
   for a Vienna DTB.
 - [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
   nodes.
+- [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, and
+  expected UART, key, and SDHC nodes.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
   success and DT inspection do not establish electrical behavior or successful
   driver probe on hardware.
+
+## MSM8974 board-DTB expansion
+
+- [x] Ported and built the first ACK-compatible Samsung HLTE target:
+  `qcom-msm8974-samsung-hlte-r09.dtb`. It currently describes board identity,
+  UART, PM8941 GPIO keys, eMMC, removable storage, and the corresponding PMIC
+  rails.
+- [ ] Port the remaining HLTE revisions and regional variants from
+  `lineage-18.1`; do not copy their Linux 3.4 DTS fragments directly into ACK.
+- [ ] Port the other Samsung MSM8974 board DTBs in buildable ACK-compatible
+  batches, translating device bindings and dependencies as needed.
+- [ ] Keep a per-board/revision inventory and distinguish compiled DTBs from
+  hardware-verified support. The legacy source tree contains substantially
+  more board revisions than this initial HLTE target.
 
 ## CPU and thermal status
 
