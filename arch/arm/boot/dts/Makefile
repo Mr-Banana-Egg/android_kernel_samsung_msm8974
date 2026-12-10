@@ -966,6 +966,9 @@ dtb-$(CONFIG_ARCH_QCOM) += \
 	qcom-msm8974-lge-nexus5-hammerhead.dtb \
 	qcom-msm8974-samsung-klte.dtb \
 	qcom-msm8974-samsung-viennalte.dtb \
+	qcom-msm8974-samsung-viennalte-r00.dtb \
+	qcom-msm8974-samsung-viennalte-r10.dtb \
+	qcom-msm8974-samsung-viennalte-r12.dtb \
 	qcom-msm8974-sony-xperia-amami.dtb \
 	qcom-msm8974-sony-xperia-castor.dtb \
 	qcom-msm8974-sony-xperia-honami.dtb \

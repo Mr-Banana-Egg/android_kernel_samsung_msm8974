@@ -60,6 +60,7 @@ The work is on `android13-5.15-viennalte` in
 | `8cc7b39af` | Added and registered the Vienna MSM8974 DTS, the initial eDP/MDP graph and wiring, and enabled `CONFIG_DRM_MSM_DP`. |
 | `5f51f9c4d` | Added GPIO-key nodes and the QUP11 sensor bus; described BMG160, AK8963, and CM3323; enabled BMG160 and CM3323. |
 | `221ed25a0` | Added the first port progress document. |
+| Current work | Added ACK DTB targets for Vienna revisions r00, r10, and r12 using a shared common board description and revision metadata. |
 
 These changes are published. The progress document is intended to be updated
 as build and hardware gates are verified.
@@ -77,10 +78,15 @@ The board DTS currently describes:
 - AK8963 magnetometer at `0x0c` (GPIO82 interrupt), using ACK's AK8975 driver.
 - CM3323 light sensor at `0x10`.
 - Home, Volume Down, Volume Up, and hall-flip GPIO keys.
+- Separate `r00`, `r10`, and `r12` DTB targets with revision-specific model and
+  `qcom,msm-id` metadata, sharing the currently ported ACK board nodes.
 
 The Vienna defconfig enables the eDP path, BMG160 and CM3323 drivers, and
 AK8975/AK8963 support. The board-specific DTS is registered in the ARM DTB
-build list.
+build list. The legacy revision-specific charger/battery, MHL/HDMI, external
+storage, camera, and other vendor hardware differences are not all ported yet;
+the revision DTBs must not be interpreted as complete ports of those old
+3.4-era configurations.
 
 Some electrical details are carried over from the legacy board data and remain
 inferences until measured on the device. In particular, the eDP rail and GPIO
@@ -98,11 +104,12 @@ successfully. The compiled Vienna DTB was inspected to confirm that its
 sensor compatible strings and GPIO-key nodes are present. The BMG160, CM3323,
 and AK8975 driver options were confirmed enabled in the generated config.
 
-The build produced 32 ARM DTBs, including seven MSM8974 device variants:
-Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and Sony Xperia
-amami, castor, and honami. These other board DTBs show that their descriptions
-compile; they are not interchangeable with Vienna's DTB and do not imply that
-those devices were tested.
+The initial build produced 32 ARM DTBs, including seven MSM8974 device
+variants. After adding Vienna r00/r10/r12, the build produced 35 ARM DTBs and
+ten MSM8974 variants. All four Vienna DTBs (generic plus r00/r10/r12) compiled
+and their model/compatible/revision metadata was inspected. Other board DTBs
+show only that their descriptions compile; they are not interchangeable with
+Vienna's DTBs and do not imply those devices were tested.
 
 This proves only that the selected kernel sources compile and that the DTB
 contains the described nodes. It does not prove that the devices respond,

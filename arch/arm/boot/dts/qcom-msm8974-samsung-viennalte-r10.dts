@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "qcom-msm8974pro.dtsi"
+#include "qcom-pm8841.dtsi"
+#include "qcom-pm8941.dtsi"
+
+/ {
+	model = "Samsung Vienna rev1.0";
+	compatible = "samsung,viennalte", "qcom,msm8974";
+	qcom,msm-id = <0x7E01FF01 10 0>, <0xB801FF01 10 0>;
+};
+
+#include "qcom-msm8974-samsung-viennalte-common.dtsi"

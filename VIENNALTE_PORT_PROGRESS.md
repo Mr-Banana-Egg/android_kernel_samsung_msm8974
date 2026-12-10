@@ -12,6 +12,9 @@ working stock/3.4 boot image and recovery path available during bring-up.
 ## Implemented
 
 - [x] Added and registered `qcom-msm8974-samsung-viennalte.dts`.
+- [x] Added separate ACK DTB targets for the three lineage-18.1 board
+  revisions: `r00`, `r10`, and `r12`. They share the currently ported ACK
+  board support and retain distinct model / `qcom,msm-id` revision metadata.
 - [x] Enabled the MSM8974 eDP/MDP path, including the display graph, eDP supplies,
   panel-enable and HPD GPIOs. `CONFIG_DRM_MSM_DP=y` is enabled.
 - [x] Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
@@ -31,10 +34,11 @@ working stock/3.4 boot image and recovery path available during bring-up.
 ## Build verification
 
 - [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig.
-- [x] The build produced 32 ARM DTBs, including seven MSM8974 variants:
+- [x] The build produced 35 ARM DTBs, including ten MSM8974 variants:
   Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and three Sony
-  Xperia variants (amami, castor, honami). The other device DTBs are build
-  coverage only; they are not Vienna DTBs and should not be substituted for it.
+  Xperia variants (amami, castor, honami), plus Vienna `r00`, `r10`, and `r12`.
+  The unrelated device DTBs are build coverage only; do not substitute them
+  for a Vienna DTB.
 - [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
   nodes.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
@@ -79,6 +83,11 @@ Expected outputs:
   and EEPROM devices/drivers are not ported. Display output and brightness
   have not been tested; the eDP rail/GPIO mapping is based on legacy board
   data and is not hardware-verified.
+- **Revision-specific legacy hardware:** The three ACK DTB targets currently
+  share the ported board nodes. Differences in the old revisions for MHL/HDMI,
+  charger and battery controllers, external storage, camera, and other vendor
+  devices have not all been translated to ACK bindings/drivers. The `qcom,msm-id`
+  metadata is preserved, but bootloader selection of these variants is untested.
 - **Touchscreen:** The legacy maXTouch device is at `0x4a`, but its two
   touchscreen power-enable GPIOs and device-specific setup are not represented
   by the current ACK binding.

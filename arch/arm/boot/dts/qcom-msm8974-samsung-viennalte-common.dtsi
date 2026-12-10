@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-2.0
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/clock/qcom,mmcc-msm8974.h>
+
+/ {
+	aliases {
+		serial0 = &blsp1_uart1;
+		mmc0 = &sdhc_1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		input-name = "gpio-keys";
+
+		home-key {
+			label = "home";
+			gpios = <&pm8941_gpios 3 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_HOMEPAGE>;
+			debounce-interval = <15>;
+			wakeup-source;
+		};
+
+		volume-down-key {
+			label = "volume-down";
+			gpios = <&pm8941_gpios 2 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			debounce-interval = <15>;
+			wakeup-source;
+		};
+
+		volume-up-key {
+			label = "volume-up";
+			gpios = <&pm8941_gpios 5 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+			wakeup-source;
+		};
+
+		hall-flip-key {
+			label = "hall-flip";
+			gpios = <&pm8941_gpios 17 GPIO_ACTIVE_HIGH>;
+			linux,code = <0x15>;
+			debounce-interval = <15>;
+			wakeup-source;
+		};
+	};
+};
+
+&blsp1_uart1 {
+	status = "okay";
+};
+
+&msmgpio {
+	sdhc1_pin_a: sdhc1-pin-active {
+		clk {
+			pins = "sdc1_clk";
+			drive-strength = <4>;
+			bias-disable;
+		};
+
+		cmd-data {
+			pins = "sdc1_cmd", "sdc1_data";
+			drive-strength = <4>;
+			bias-pull-up;
+		};
+	};
+
+	i2c11_pins: i2c11 {
+		mux {
+			pins = "gpio83", "gpio84";
+			function = "blsp_i2c11";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	sensor_irq_pins: sensor-irq-pins {
+		mux {
+			pins = "gpio74", "gpio82";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+	};
+};
+
+&soc {
+	sdhc_1: sdhci@f9824900 {
+		vmmc-supply = <&pm8941_l20>;
+		vqmmc-supply = <&pm8941_s3>;
+		bus-width = <8>;
+		non-removable;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sdhc1_pin_a>;
+		status = "okay";
+	};
+};
+
+&pm8941_l12 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&pm8941_l20 {
+	regulator-min-microvolt = <2950000>;
+	regulator-max-microvolt = <2950000>;
+};
+
+&pm8941_s3 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&blsp_i2c11 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c11_pins &sensor_irq_pins>;
+
+	gyroscope@68 {
+		compatible = "bosch,bmg160";
+		reg = <0x68>;
+		interrupt-parent = <&msmgpio>;
+		interrupts = <74 IRQ_TYPE_EDGE_RISING>;
+		vdd-supply = <&pm8941_l18>;
+		vddio-supply = <&pm8941_lvs1>;
+	};
+
+	magnetometer@c {
+		compatible = "asahi-kasei,ak8963";
+		reg = <0x0c>;
+		interrupt-parent = <&msmgpio>;
+		interrupts = <82 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	light-sensor@10 {
+		compatible = "capella,cm3323";
+		reg = <0x10>;
+	};
+};
+
+&mdss {
+	status = "okay";
+
+	edp: edp@fd923400 {
+		compatible = "qcom,mdss-edp";
+		reg = <0xfd923400 0x700>,
+		      <0xfd923a00 0xd4>;
+		reg-names = "edp", "pll_base";
+		interrupt-parent = <&intc>;
+		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_HIGH>;
+		power-domains = <&mmcc MDSS_GDSC>;
+		clocks = <&mmcc MDSS_EDPAUX_CLK>,
+			 <&mmcc MDSS_EDPPIXEL_CLK>,
+			 <&mmcc MDSS_AHB_CLK>,
+			 <&mmcc MDSS_EDPLINK_CLK>,
+			 <&mmcc MDSS_MDP_CLK>;
+		clock-names = "core", "pixel", "iface", "link", "mdp_core";
+		#clock-cells = <1>;
+
+		vdda-supply = <&pm8941_l12>;
+		lvl-vdd-supply = <&pm8941_s3>;
+		panel-en-gpios = <&pm8941_gpios 14 GPIO_ACTIVE_HIGH>;
+		panel-hpd-gpios = <&msmgpio 102 GPIO_ACTIVE_HIGH>;
+
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				edp_in: endpoint {
+					remote-endpoint = <&mdp5_edp_out>;
+				};
+			};
+		};
+	};
+};
+
+&mdp {
+	status = "okay";
+
+	ports {
+		port@1 {
+			reg = <1>;
+
+			mdp5_edp_out: endpoint {
+				remote-endpoint = <&edp_in>;
+			};
+		};
+	};
+};
