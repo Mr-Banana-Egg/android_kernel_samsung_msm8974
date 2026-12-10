@@ -24,7 +24,10 @@ about what is implemented, build-validated, and verified on physical hardware.
 Never mark hardware-only or Android userspace checks complete without actual
 test evidence. Make a separate descriptive commit for each coherent completed
 item and push it to `android13-5.15-viennalte` when repository access allows.
-Include the required Copilot co-author trailer in commit messages.
+Use a concise imperative commit subject in `<subsystem>: <change>` form, such
+as `nfc: add Vienna PN547 character-device support`. Keep each commit focused
+on one coherent item, explain any important rationale in the body, and include
+the required Copilot co-author trailer.
 
 At the end of each task, report the item addressed, commit, validation
 performed, and remaining blockers. If no safe code task remains, say so and
