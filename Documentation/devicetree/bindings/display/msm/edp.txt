@@ -23,6 +23,8 @@ Required properties:
   to HPD receiving chip
 - panel-en-gpios: GPIO pin to supply power to panel.
 - panel-hpd-gpios: GPIO pin used for eDP hpd.
+- backlight: optional phandle to a backlight device. The eDP controller enables
+  it after successful link training and disables it before powering down.
 
 
 Example:

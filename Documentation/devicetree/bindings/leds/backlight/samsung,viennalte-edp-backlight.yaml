@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/leds/backlight/samsung,viennalte-edp-backlight.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Samsung Vienna eDP backlight controller
+
+maintainers:
+  - dri-devel@lists.freedesktop.org
+
+description: |
+  This controller uses a fixed register sequence and an enable GPIO. It is
+  enabled after eDP link training; PM8941 WLED provides brightness adjustment.
+
+properties:
+  compatible:
+    const: samsung,viennalte-edp-backlight
+
+  reg:
+    maxItems: 1
+
+  enable-gpios:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - enable-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        backlight@2c {
+            compatible = "samsung,viennalte-edp-backlight";
+            reg = <0x2c>;
+            enable-gpios = <&msmgpio 69 0>;
+        };
+    };
+
+...

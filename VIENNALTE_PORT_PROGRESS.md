@@ -20,7 +20,12 @@ available during bring-up.
   panel-enable and HPD GPIOs. `CONFIG_DRM_MSM_DP=y` is enabled.
 - [x] Configured ACK's PM8941 WLED backlight driver using the legacy Vienna
   string count, current limits, OVP, switching frequency, and boot-off state.
-  The separate GPIO-I2C backlight controller and EEPROM remain unported.
+- [x] Added the GPIO-I2C eDP backlight controller at `0x2c`, using the legacy
+  register sequence and enable GPIO69. The ACK eDP controller now enables it
+  only after successful link training and disables it on shutdown. The PM8941
+  WLED remains the brightness-control path; Android's selection between the
+  binary controller and WLED backlight devices is untested. The separate
+  EEPROM/TCON device at `0x30` remains unported.
 - [x] Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
   for GPIO83/84, and added nodes for:
   - BMG160 gyroscope at `0x68`, IRQ GPIO74.
@@ -70,6 +75,10 @@ available during bring-up.
   GPIO assignments, and active-high levels.
 - [x] Built the Vienna DTB with the PM8941 WLED node enabled and inspected its
   translated limits, three strings, and zero default brightness.
+- [x] Built the Vienna ARM kernel and all registered DTBs with the GPIO-I2C
+  backlight controller and eDP link-training integration enabled.
+- [x] Inspected the compiled Vienna DTB for the GPIO-I2C bus, controller
+  address, enable GPIO, and eDP backlight reference.
 - [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, UART,
   key, SDHC, I2C2, and the disabled touchscreen node.
 - [x] Built the HLTE rev0.6 and rev0.9 DTBs and inspected the rev0.6 board
@@ -145,12 +154,11 @@ Expected outputs:
 
 - **Boot and console:** No real-device boot, UART, eMMC, USB ADB, ramoops, or
   lk2nd validation has been performed.
-- **Display:** eDP transport and the PM8941 WLED backlight are described, but
-  the Vienna GPIO-I2C backlight controller and EEPROM devices/drivers are not
-  ported. The `lineage-18.1` DTS describes
-  them on a GPIO-I2C bus (GPIO95/96, enable GPIO69) at addresses `0x2c` and
-  `0x30` using vendor-specific compatibles; ACK has no matching binding/driver
-  established here. Display output and brightness have not been tested.
+- **Display:** eDP transport, PM8941 WLED brightness control, and the GPIO-I2C
+  backlight controller at `0x2c` are now described; the controller is activated
+  after successful eDP link training. The EEPROM/TCON device at `0x30` and its
+  restore/tuning sequence remain unported. Display output, actual brightness,
+  and Android's choice of backlight device have not been tested.
 - **Revision-specific legacy hardware:** The three ACK DTB targets currently
   share the ported board nodes. Differences in the old revisions for MHL/HDMI,
   charger and battery controllers, external storage, camera, and other vendor
@@ -190,7 +198,11 @@ Expected outputs:
   into the ACK board description using the `lineage-18.1` reference.
 - [x] Port the PN547 vendor misc-device ABI and BLSP10 wiring to ACK 5.15.
 - [ ] Confirm Vienna-specific GPIO, regulator, and sensor-bus wiring on hardware.
-- [ ] Port and validate the panel backlight/EEPROM support; then test eDP output.
+- [x] Port the GPIO-I2C backlight controller and activate it after eDP link
+  training. The binary controller and PM8941 WLED expose separate backlight
+  devices; their Android userspace interaction remains unverified.
+- [ ] Port the EEPROM/TCON restore and tuning support at I2C address `0x30`.
+- [ ] Test eDP output and brightness on a physical SM-P905.
 - [ ] Verify Android init and `netd` with this kernel configuration.
 - [ ] Test SurfaceFlinger composition; start with software GLES if needed.
 - [ ] Investigate and implement safe Krait DVFS: validate the ACK cpufreq/NVMEM

@@ -51,6 +51,21 @@
 			wakeup-source;
 		};
 	};
+
+	i2c-gpio-edp {
+		compatible = "i2c-gpio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		sda-gpios = <&msmgpio 95 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&msmgpio 96 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+
+		edp_backlight: backlight@2c {
+			compatible = "samsung,viennalte-edp-backlight";
+			reg = <0x2c>;
+			enable-gpios = <&msmgpio 69 GPIO_ACTIVE_HIGH>;
+		};
+	};
 };
 
 &blsp1_uart1 {
@@ -226,6 +241,7 @@
 		lvl-vdd-supply = <&pm8941_s3>;
 		panel-en-gpios = <&pm8941_gpios 14 GPIO_ACTIVE_HIGH>;
 		panel-hpd-gpios = <&msmgpio 102 GPIO_ACTIVE_HIGH>;
+		backlight = <&edp_backlight>;
 
 		status = "okay";
 

@@ -289,6 +289,14 @@ config BACKLIGHT_QCOM_WLED
 	  If you have the Qualcomm PMIC, say Y to enable a driver for the
 	  WLED block. Currently it supports PM8941 and PMI8998.
 
+config BACKLIGHT_SAMSUNG_EDP
+	tristate "Samsung Vienna eDP backlight controller"
+	depends on I2C && GPIOLIB && OF
+	help
+	  Controls the GPIO-I2C controller used by the Vienna eDP panel. It
+	  initializes the controller's fixed register set and gates its enable
+	  GPIO; brightness remains controlled by the PM8941 WLED.
+
 config BACKLIGHT_RT4831
 	tristate "Richtek RT4831 Backlight Driver"
 	depends on MFD_RT4831

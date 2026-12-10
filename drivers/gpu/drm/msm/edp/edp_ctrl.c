@@ -3,6 +3,7 @@
  * Copyright (c) 2014-2015, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/backlight.h>
 #include <linux/clk.h>
 #include <linux/gpio/consumer.h>
 #include <linux/regulator/consumer.h>
@@ -53,6 +54,7 @@
 
 struct edp_ctrl {
 	struct platform_device *pdev;
+	struct backlight_device *backlight;
 
 	void __iomem *base;
 
@@ -998,10 +1000,26 @@ static void edp_ctrl_on_worker(struct work_struct *work)
 	if (ret != EDP_TRAIN_SUCCESS)
 		goto fail;
 
+	if (ctrl->backlight) {
+		ret = backlight_enable(ctrl->backlight);
+		if (ret) {
+			dev_err(&ctrl->pdev->dev,
+				"failed to enable eDP backlight: %d\n", ret);
+			goto fail;
+		}
+	}
+
 	DBG("DONE");
 	goto unlock_ret;
 
 fail:
+	if (ctrl->backlight) {
+		int bl_ret = backlight_disable(ctrl->backlight);
+
+		if (bl_ret)
+			dev_err(&ctrl->pdev->dev,
+				"failed to disable eDP backlight: %d\n", bl_ret);
+	}
 	edp_ctrl_irq_enable(ctrl, 0);
 	edp_ctrl_link_enable(ctrl, 0);
 	edp_ctrl_phy_aux_enable(ctrl, 0);
@@ -1015,8 +1033,16 @@ static void edp_ctrl_off_worker(struct work_struct *work)
 	struct edp_ctrl *ctrl = container_of(
 				work, struct edp_ctrl, off_work);
 	unsigned long time_left;
+	int ret;
 
 	mutex_lock(&ctrl->dev_mutex);
+
+	if (ctrl->backlight) {
+		ret = backlight_disable(ctrl->backlight);
+		if (ret)
+			dev_err(&ctrl->pdev->dev,
+				"failed to disable eDP backlight: %d\n", ret);
+	}
 
 	if (!ctrl->power_on) {
 		DBG("already off");
@@ -1131,6 +1157,9 @@ int msm_edp_ctrl_init(struct msm_edp *edp)
 
 	edp->ctrl = ctrl;
 	ctrl->pdev = edp->pdev;
+	ctrl->backlight = devm_of_find_backlight(dev);
+	if (IS_ERR(ctrl->backlight))
+		return PTR_ERR(ctrl->backlight);
 
 	ctrl->base = msm_ioremap(ctrl->pdev, "edp", "eDP");
 	if (IS_ERR(ctrl->base))
