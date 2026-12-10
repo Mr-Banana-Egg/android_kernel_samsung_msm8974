@@ -31,11 +31,29 @@ working stock/3.4 boot image and recovery path available during bring-up.
 ## Build verification
 
 - [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig.
+- [x] The build produced 32 ARM DTBs, including seven MSM8974 variants:
+  Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and three Sony
+  Xperia variants (amami, castor, honami). The other device DTBs are build
+  coverage only; they are not Vienna DTBs and should not be substituted for it.
 - [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
   nodes.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
   success and DT inspection do not establish electrical behavior or successful
   driver probe on hardware.
+
+## CPU and thermal status
+
+- The MSM8974 SoC DTS describes four Krait CPUs, their ACC/SAW links, a Krait
+  PMU, and an idle state. These are SoC-level descriptions, not evidence that
+  Vienna's performance or idle behavior has been tested.
+- The defconfig enables the CPUFreq core, generic DT CPUFreq, and CPU idle.
+  However, the Vienna CPU nodes currently have no CPU OPP table or CPU supply,
+  and `CONFIG_ARM_QCOM_CPUFREQ_NVMEM` is not enabled. CPU frequency scaling /
+  Krait DVFS is therefore **not implemented or verified**; `CONFIG_CPU_FREQ=y`
+  alone does not provide usable frequency transitions.
+- Thermal support and QCOM TSENS are enabled, and the SoC DTS describes
+  thermal sensors/zones and trips. CPU cooling / frequency-throttling linkage
+  and actual thermal response remain unverified.
 
 Example build using a versioned LLVM toolchain:
 
@@ -86,6 +104,10 @@ Expected outputs:
 - [ ] Port and validate the panel backlight/EEPROM support; then test eDP output.
 - [ ] Verify Android init and `netd` with this kernel configuration.
 - [ ] Test SurfaceFlinger composition; start with software GLES if needed.
+- [ ] Investigate and implement safe Krait DVFS: validate the ACK cpufreq/NVMEM
+  path, CPU OPP/bin data, voltage rails, and clock/ACC/SAW sequencing before
+  enabling frequency transitions.
+- [ ] Validate CPU idle, TSENS readings, and thermal throttling on hardware.
 - [ ] Port additional peripherals only after ACK bindings, power sequencing,
   and protocols are confirmed.
 - [ ] Record physical test results and update this checklist as each gate passes.

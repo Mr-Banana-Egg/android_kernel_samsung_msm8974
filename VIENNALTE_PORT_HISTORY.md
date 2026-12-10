@@ -98,16 +98,38 @@ successfully. The compiled Vienna DTB was inspected to confirm that its
 sensor compatible strings and GPIO-key nodes are present. The BMG160, CM3323,
 and AK8975 driver options were confirmed enabled in the generated config.
 
+The build produced 32 ARM DTBs, including seven MSM8974 device variants:
+Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and Sony Xperia
+amami, castor, and honami. These other board DTBs show that their descriptions
+compile; they are not interchangeable with Vienna's DTB and do not imply that
+those devices were tested.
+
 This proves only that the selected kernel sources compile and that the DTB
 contains the described nodes. It does not prove that the devices respond,
 that the wiring and regulator assumptions are correct, or that the kernel
 boots on the tablet.
+
+## CPU, idle, and thermal status
+
+The shared MSM8974 DTS describes four Krait CPU nodes, CPU ACC/SAW links, the
+Krait PMU, and a CPU idle state. The defconfig enables `CONFIG_CPU_FREQ`,
+`CONFIG_CPUFREQ_DT`, and `CONFIG_CPU_IDLE`. These generic options and SoC
+descriptions do not amount to working Krait frequency scaling: the CPU nodes
+currently have no OPP table or CPU supply, and `CONFIG_ARM_QCOM_CPUFREQ_NVMEM`
+is not enabled. The Krait DVFS path, safe operating points, voltage control,
+and clock sequencing remain to be investigated and validated.
+
+`CONFIG_THERMAL` and `CONFIG_QCOM_TSENS` are enabled, and the SoC DTS describes
+TSENS plus thermal zones/trips. CPU cooling-map linkage and the resulting
+hardware throttling behavior have not been verified. CPU idle and thermal
+operation likewise have not been tested on the tablet.
 
 ## Not yet ported or verified
 
 - Safe lk2nd/fastboot procedure and real-device kernel boot.
 - UART console, eMMC, USB ADB, ramoops, Android init, and `netd`.
 - eDP panel operation, backlight control, and external EEPROM devices.
+- Krait CPU frequency scaling/DVFS, CPU idle behavior, and thermal throttling.
 - Atmel maXTouch at `0x4a`: ACK supports a modern maXTouch binding, but the
   legacy board needs two power-enable GPIOs and device-specific setup that
   have not been represented.
