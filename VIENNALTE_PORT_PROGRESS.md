@@ -39,6 +39,10 @@ available during bring-up.
 - [x] Started the broader MSM8974 board-DTB port with an ACK-compatible
   Samsung HLTE global rev0.9 target. This is a separate Note 3 board port, not
   Vienna support.
+- [x] Added an ACK-compatible Samsung HLTE rev0.6 DTB target, sharing the
+  currently ported rev0.9 board-support subset while retaining rev0.6 identity
+  and all three legacy MSM-ID revisions. Revision-specific legacy peripherals
+  remain unported.
 - [x] Published the work to `android13-5.15-viennalte`; see
   [VIENNALTE_PORT_HISTORY.md](VIENNALTE_PORT_HISTORY.md) for the commit sequence.
 
@@ -51,7 +55,7 @@ available during bring-up.
   the new BLSP10/NFC description.
 - [x] Rebuilt all registered ARM DTBs after adding the native BMA255 node; the
   generic Vienna DTB and `r00`, `r10`, and `r12` variants compile.
-- [x] The latest build produced 36 ARM DTBs, including eleven MSM8974 variants:
+- [x] A previous full build produced 36 ARM DTBs, including eleven MSM8974 variants:
   Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and three Sony
   Xperia variants (amami, castor, honami), Vienna `r00`, `r10`, and `r12`, and
   Samsung HLTE rev0.9.
@@ -63,6 +67,9 @@ available during bring-up.
   GPIO assignments, and active-high levels.
 - [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, UART,
   key, SDHC, I2C2, and the disabled touchscreen node.
+- [x] Built the HLTE rev0.6 and rev0.9 DTBs and inspected the rev0.6 board
+  identity, all three MSM IDs, UART/storage aliases, and disabled touchscreen.
+  Compilation and DT inspection do not establish physical-device behavior.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
   success and DT inspection do not establish electrical behavior or successful
   driver probe on hardware.
@@ -79,7 +86,9 @@ available during bring-up.
   while the ACK RMI4 driver requires both VDD and VIO supplies. Do not enable
   the node until its power wiring and RMI function layout are confirmed.
 - [ ] Port the remaining HLTE revisions and regional variants from
-  `lineage-18.1`; do not copy their Linux 3.4 DTS fragments directly into ACK.
+  `lineage-18.1`; rev0.6 and rev0.9 currently share only the basic ACK board
+  support subset, and revision-specific peripherals remain unported. Do not
+  copy their Linux 3.4 DTS fragments directly into ACK.
 - [ ] Port the other Samsung MSM8974 board DTBs in buildable ACK-compatible
   batches, translating device bindings and dependencies as needed.
 - [ ] Keep a per-board/revision inventory and distinguish compiled DTBs from

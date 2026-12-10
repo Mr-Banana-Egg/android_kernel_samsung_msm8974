@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "qcom-msm8974pro.dtsi"
+#include "qcom-pm8841.dtsi"
+#include "qcom-pm8941.dtsi"
+
+/ {
+	model = "Samsung HLTE rev0.6";
+	compatible = "samsung,hlte", "qcom,msm8974";
+	qcom,msm-id = <0x7E01FF01 6 0>,
+		      <0xB801FF01 6 0>,
+		      <0xB901FF01 6 0>;
+};
+
+#include "qcom-msm8974-samsung-hlte-common.dtsi"
