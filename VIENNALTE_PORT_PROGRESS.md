@@ -46,8 +46,8 @@ working stock/3.4 boot image and recovery path available during bring-up.
   for a Vienna DTB.
 - [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
   nodes.
-- [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, and
-  expected UART, key, and SDHC nodes.
+- [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, UART,
+  key, SDHC, I2C2, and the disabled touchscreen node.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
   success and DT inspection do not establish electrical behavior or successful
   driver probe on hardware.
@@ -58,6 +58,11 @@ working stock/3.4 boot image and recovery path available during bring-up.
   `qcom-msm8974-samsung-hlte-r09.dtb`. It currently describes board identity,
   UART, PM8941 GPIO keys, eMMC, removable storage, and the corresponding PMIC
   rails.
+- [x] Added the HLTE I2C2 bus and a Synaptics RMI4 touchscreen description from
+  the legacy board data. The touchscreen node is intentionally disabled:
+  legacy data identifies a 1.8 V L10 rail and GPIO-controlled external LDO,
+  while the ACK RMI4 driver requires both VDD and VIO supplies. Do not enable
+  the node until its power wiring and RMI function layout are confirmed.
 - [ ] Port the remaining HLTE revisions and regional variants from
   `lineage-18.1`; do not copy their Linux 3.4 DTS fragments directly into ACK.
 - [ ] Port the other Samsung MSM8974 board DTBs in buildable ACK-compatible
@@ -65,6 +70,16 @@ working stock/3.4 boot image and recovery path available during bring-up.
 - [ ] Keep a per-board/revision inventory and distinguish compiled DTBs from
   hardware-verified support. The legacy source tree contains substantially
   more board revisions than this initial HLTE target.
+
+### HLTE component backlog
+
+- [ ] Resolve the touchscreen external-LDO and VIO requirements; add the
+  correct RMI function nodes before enabling the touchscreen.
+- [ ] Port the HLTE display/panel only after an ACK-compatible panel driver
+  and its power/reset sequence are identified.
+- [ ] Investigate Wacom, NFC, sensor-hub, audio, charger, and camera/video
+  support individually; legacy-only drivers and properties are not enabled
+  just because they appear in the old device tree.
 
 ## CPU and thermal status
 
