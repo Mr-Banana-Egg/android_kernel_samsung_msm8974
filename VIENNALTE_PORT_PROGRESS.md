@@ -18,6 +18,9 @@ available during bring-up.
   board support and retain distinct model / `qcom,msm-id` revision metadata.
 - [x] Enabled the MSM8974 eDP/MDP path, including the display graph, eDP supplies,
   panel-enable and HPD GPIOs. `CONFIG_DRM_MSM_DP=y` is enabled.
+- [x] Configured ACK's PM8941 WLED backlight driver using the legacy Vienna
+  string count, current limits, OVP, switching frequency, and boot-off state.
+  The separate GPIO-I2C backlight controller and EEPROM remain unported.
 - [x] Enabled the Vienna sensor I2C bus (BLSP2 QUP5 at `0xf9967000`) with pinmux
   for GPIO83/84, and added nodes for:
   - BMG160 gyroscope at `0x68`, IRQ GPIO74.
@@ -65,6 +68,8 @@ available during bring-up.
   nodes.
 - [x] Checked the compiled Vienna DTB for the PN547 node, address, interrupt,
   GPIO assignments, and active-high levels.
+- [x] Built the Vienna DTB with the PM8941 WLED node enabled and inspected its
+  translated limits, three strings, and zero default brightness.
 - [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, UART,
   key, SDHC, I2C2, and the disabled touchscreen node.
 - [x] Built the HLTE rev0.6 and rev0.9 DTBs and inspected the rev0.6 board
@@ -140,8 +145,9 @@ Expected outputs:
 
 - **Boot and console:** No real-device boot, UART, eMMC, USB ADB, ramoops, or
   lk2nd validation has been performed.
-- **Display:** eDP transport is described, but the Vienna external backlight
-  and EEPROM devices/drivers are not ported. The `lineage-18.1` DTS describes
+- **Display:** eDP transport and the PM8941 WLED backlight are described, but
+  the Vienna GPIO-I2C backlight controller and EEPROM devices/drivers are not
+  ported. The `lineage-18.1` DTS describes
   them on a GPIO-I2C bus (GPIO95/96, enable GPIO69) at addresses `0x2c` and
   `0x30` using vendor-specific compatibles; ACK has no matching binding/driver
   established here. Display output and brightness have not been tested.

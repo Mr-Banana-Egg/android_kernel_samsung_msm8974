@@ -257,3 +257,16 @@
 		};
 	};
 };
+
+&pm8941_wled {
+	label = "wled:backlight";
+	default-brightness = <0>;
+	max-brightness = <4095>;
+	qcom,cs-out;
+	qcom,current-limit = <25>;
+	qcom,current-boost-limit = <1260>;
+	qcom,ovp = <29>;
+	qcom,switching-freq = <800>;
+	qcom,num-strings = <3>;
+	status = "okay";
+};
