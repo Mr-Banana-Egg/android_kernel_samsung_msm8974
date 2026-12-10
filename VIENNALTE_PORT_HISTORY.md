@@ -60,7 +60,7 @@ The work is on `android13-5.15-viennalte` in
 | `8cc7b39af` | Added and registered the Vienna MSM8974 DTS, the initial eDP/MDP graph and wiring, and enabled `CONFIG_DRM_MSM_DP`. |
 | `5f51f9c4d` | Added GPIO-key nodes and the QUP11 sensor bus; described BMG160, AK8963, and CM3323; enabled BMG160 and CM3323. |
 | `221ed25a0` | Added the first port progress document. |
-| Current work | Added ACK DTB targets for Vienna revisions r00, r10, and r12 using a shared common board description and revision metadata. |
+| `5c662959e` | Added ACK DTB targets for Vienna revisions r00, r10, and r12 using a shared common board description and revision metadata. |
 
 These changes are published. The progress document is intended to be updated
 as build and hardware gates are verified.
