@@ -3,11 +3,12 @@
 **Status:** Experimental bring-up; not boot-tested on a physical SM-P905  
 **Target:** Samsung Galaxy Note Pro 12.2 (SM-P905 / viennalte), Android 13 / LineageOS 20, 32-bit ARM  
 **Kernel base:** Android Common Kernel `android13-5.15`  
-**Updated:** 2026-12-09
+**Updated:** 2026-12-10
 
 This is a device-support port to ACK 5.15, not a forward port of the old Linux
-3.4 kernel. The 3.4 Vienna tree is being used as a hardware reference. Keep a
-working stock/3.4 boot image and recovery path available during bring-up.
+3.4 kernel. The `lineage-18.1` Vienna branch is being used as a hardware and
+driver reference. Keep a working stock/3.4 boot image and recovery path
+available during bring-up.
 
 ## Implemented
 
@@ -24,6 +25,13 @@ working stock/3.4 boot image and recovery path available during bring-up.
   - CM3323 light sensor at `0x10`.
 - [x] Enabled the BMG160 and CM3323 drivers; the AK8975 driver already supports
   the AK8963 compatible and is enabled.
+- [x] Added the BMA255 at I2C address `0x18` using ACK's native BMC150 IIO
+  driver, with the legacy INT1/INT2 GPIOs (86/49) and L18/LVS1 supplies from
+  the `lineage-18.1` Vienna DTS. The legacy `chip_pos = 7` axis remap is
+  represented by an ACK `mount-matrix`.
+- [x] Ported the PN547 `/dev/pn547` character-device interface to ACK 5.15,
+  including its power/firmware modes and read-cancel ioctl. Added the missing
+  BLSP10 I2C controller, Vienna pinmux, GPIO wiring, and a DT binding.
 - [x] Added GPIO-key nodes for Home, Volume Down, Volume Up, and the hall-flip
   input, using the legacy board GPIO assignments.
 - [x] Added Vienna SDCC1/eMMC, UART console, and the existing PMIC rail settings
@@ -38,6 +46,11 @@ working stock/3.4 boot image and recovery path available during bring-up.
 
 - [x] Built the ARM `zImage` and registered DTBs with the Vienna defconfig,
   including the HLTE rev0.9 target.
+- [x] Built the ARM `zImage` with the PN547 character-device driver enabled and
+  rebuilt the generic Vienna DTB plus the `r00`, `r10`, and `r12` variants with
+  the new BLSP10/NFC description.
+- [x] Rebuilt all registered ARM DTBs after adding the native BMA255 node; the
+  generic Vienna DTB and `r00`, `r10`, and `r12` variants compile.
 - [x] The latest build produced 36 ARM DTBs, including eleven MSM8974 variants:
   Fairphone FP2, LG Nexus 5, Samsung klte, Samsung viennalte, and three Sony
   Xperia variants (amami, castor, honami), Vienna `r00`, `r10`, and `r12`, and
@@ -46,6 +59,8 @@ working stock/3.4 boot image and recovery path available during bring-up.
   for a Vienna DTB.
 - [x] Checked the compiled Vienna DTB for the sensor compatibles and GPIO-key
   nodes.
+- [x] Checked the compiled Vienna DTB for the PN547 node, address, interrupt,
+  GPIO assignments, and active-high levels.
 - [x] Checked the compiled HLTE rev0.9 DTB for board identity, MSM IDs, UART,
   key, SDHC, I2C2, and the disabled touchscreen node.
 - [ ] Booted the kernel on a physical SM-P905 and verified the devices. Build
@@ -87,10 +102,11 @@ working stock/3.4 boot image and recovery path available during bring-up.
   PMU, and an idle state. These are SoC-level descriptions, not evidence that
   Vienna's performance or idle behavior has been tested.
 - The defconfig enables the CPUFreq core, generic DT CPUFreq, and CPU idle.
-  However, the Vienna CPU nodes currently have no CPU OPP table or CPU supply,
-  and `CONFIG_ARM_QCOM_CPUFREQ_NVMEM` is not enabled. CPU frequency scaling /
-  Krait DVFS is therefore **not implemented or verified**; `CONFIG_CPU_FREQ=y`
-  alone does not provide usable frequency transitions.
+  The Qualcomm CPUFreq NVMEM driver has an MSM8974 match, but the Vienna CPU
+  nodes currently have no CPU OPP table or CPU supply and
+  `CONFIG_ARM_QCOM_CPUFREQ_NVMEM` is not enabled. CPU frequency scaling / Krait
+  DVFS is therefore **not implemented or verified**; `CONFIG_CPU_FREQ=y` alone
+  does not provide usable frequency transitions.
 - Thermal support and QCOM TSENS are enabled, and the SoC DTS describes
   thermal sensors/zones and trips. CPU cooling / frequency-throttling linkage
   and actual thermal response remain unverified.
@@ -116,9 +132,10 @@ Expected outputs:
 - **Boot and console:** No real-device boot, UART, eMMC, USB ADB, ramoops, or
   lk2nd validation has been performed.
 - **Display:** eDP transport is described, but the Vienna external backlight
-  and EEPROM devices/drivers are not ported. Display output and brightness
-  have not been tested; the eDP rail/GPIO mapping is based on legacy board
-  data and is not hardware-verified.
+  and EEPROM devices/drivers are not ported. The `lineage-18.1` DTS describes
+  them on a GPIO-I2C bus (GPIO95/96, enable GPIO69) at addresses `0x2c` and
+  `0x30` using vendor-specific compatibles; ACK has no matching binding/driver
+  established here. Display output and brightness have not been tested.
 - **Revision-specific legacy hardware:** The three ACK DTB targets currently
   share the ported board nodes. Differences in the old revisions for MHL/HDMI,
   charger and battery controllers, external storage, camera, and other vendor
@@ -129,12 +146,21 @@ Expected outputs:
   by the current ACK binding.
 - **Wacom:** The G5SP digitizer at `0x56` uses legacy-specific controls; ACK's
   Wacom driver compatibility with this device is unconfirmed.
-- **NFC:** PN547 at `0x2b` is not bound to ACK's PN544 HCI driver; protocol
-  compatibility has not been established.
-- **Other sensors:** The legacy BMA255 at `0x18` has no confirmed matching
-  driver in this port.
-- **Connectivity and multimedia:** QCA AR6004 Wi-Fi/HSIC, WCD9320 audio,
-  modem/RIL, camera, and video support are not ported.
+- **NFC:** A PN547 `/dev/pn547` driver and the BLSP10 (`0xf9966000`) controller
+  and Vienna wiring are now ported. The device uses address `0x2b`, IRQ GPIO59,
+  VEN PM8941 GPIO13, and firmware GPIO63. The legacy driver writes VEN as raw
+  high/low levels despite its active-low DT flag; the ACK binding models those
+  levels as active-high to preserve the legacy sequence. Android HAL operation,
+  actual GPIO polarity, and physical-device behavior remain unverified; the
+  separate NXP NCI driver is not used because its Kconfig warns about
+  incompatibility with NXP libnfc.
+- **Other sensors:** The BMA255 now uses ACK's BMC150 IIO driver and its legacy
+  `chip_pos` rotation is represented in the DT, but physical sensor behavior
+  remains unverified.
+- **Connectivity and multimedia:** The legacy tree describes QCA AR6004 over
+  HSIC; ACK has ath6kl USB/SDIO support, but the Vienna transport, firmware,
+  and board data are not verified. ACK has no WCD9320 codec driver matching the
+  legacy Taiko SLIMbus card. Modem/RIL, camera, and video support are not ported.
 - **Power and performance:** Krait DVFS, thermal limits, charging, and
   remaining PMIC behavior are not ported or validated.
 - Android 13 userspace compatibility, BPF behavior, and graphics composition
@@ -145,6 +171,9 @@ Expected outputs:
 - [ ] Preserve a working stock/3.4 boot image and recovery path.
 - [ ] Establish a safe lk2nd/fastboot and serial-console path.
 - [ ] Boot on device; verify UART, eMMC, USB ADB, and ramoops if available.
+- [x] Translate the source-known BMA255 bus, rails, IRQs, and axis orientation
+  into the ACK board description using the `lineage-18.1` reference.
+- [x] Port the PN547 vendor misc-device ABI and BLSP10 wiring to ACK 5.15.
 - [ ] Confirm Vienna-specific GPIO, regulator, and sensor-bus wiring on hardware.
 - [ ] Port and validate the panel backlight/EEPROM support; then test eDP output.
 - [ ] Verify Android init and `netd` with this kernel configuration.
@@ -160,12 +189,28 @@ Expected outputs:
 ## Peripheral backlog
 
 - [ ] maXTouch touchscreen: translate the binding and account for both legacy
-  power-enable GPIOs before enabling the node.
-- [ ] Wacom G5SP digitizer: verify ACK driver protocol and device-specific GPIOs.
-- [ ] PN547 NFC: establish driver/protocol compatibility; do not assume PN544
-  compatibility.
-- [ ] BMA255 accelerometer: identify a compatible ACK driver or port one.
-- [ ] QCA AR6004 over HSIC, WCD9320 audio, modem/RIL, camera/video, Krait DVFS,
-  thermal limits, charging, and remaining PMIC behavior.
+  power-enable GPIOs before enabling the node. The LineageOS 18.1 reference
+  identifies address `0x4a`, IRQ PM8941 GPIO30, reset GPIO9, power-enable
+  GPIOs10/23, and L10. Its legacy driver enables GPIO23, waits 1 ms, enables
+  GPIO10, waits 30 ms, then releases reset and waits 100 ms. ACK's binding
+  does not describe this sequence directly, and the mapping of those switches
+  to the driver's supply rails is not established; keep the node unbound until
+  both are modeled without carrying over the legacy driver.
+- [ ] Wacom G5SP digitizer: the LineageOS 18.1 reference identifies address
+  `0x56` on BLSP6, IRQ GPIO144, enable PMIC GPIO35, firmware GPIO44, PDCT GPIO145,
+  and sense PMIC GPIO20. ACK's generic Wacom I2C driver has not been shown to
+  support this device's protocol and controls.
+- [x] PN547 NFC: ported a dedicated `/dev/pn547` driver preserving the legacy
+  power modes and read-cancel ioctl, and added BLSP10 plus Vienna's address,
+  interrupt, VEN, and firmware GPIO wiring. VEN is represented active-high to
+  match the legacy driver's raw GPIO toggles, not its old active-low flag.
+  Android HAL and physical-device operation remain unverified.
+- [x] BMA255 accelerometer: use ACK's BMC150 IIO driver with the legacy sensor
+  bus, interrupt, supply, and `chip_pos = 7` orientation data. Source
+  integration does not verify sensor operation or axis orientation on hardware.
+- [ ] QCA AR6004 over HSIC, WCD9320 Taiko audio, modem/RIL, camera/video, Krait
+  DVFS, thermal limits, charging, and remaining PMIC behavior. ACK's available
+  ath6kl and codec support do not establish Vienna's transport, firmware, codec
+  wiring, or machine-card compatibility.
 
 The stock/3.4 kernel remains the fallback until these gates pass.

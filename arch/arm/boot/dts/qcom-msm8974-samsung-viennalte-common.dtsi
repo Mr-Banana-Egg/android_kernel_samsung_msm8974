@@ -81,6 +81,33 @@
 		};
 	};
 
+	i2c10_pins: i2c10 {
+		mux {
+			pins = "gpio55", "gpio56";
+			function = "blsp_i2c10";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	nfc_irq_pins: nfc-irq-pins {
+		mux {
+			pins = "gpio59";
+			function = "gpio";
+			input-enable;
+			bias-disable;
+		};
+	};
+
+	nfc_firmware_pins: nfc-firmware-pins {
+		mux {
+			pins = "gpio63";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
 	sensor_irq_pins: sensor-irq-pins {
 		mux {
 			pins = "gpio49", "gpio74", "gpio82", "gpio86";
@@ -156,6 +183,23 @@
 	light-sensor@10 {
 		compatible = "capella,cm3323";
 		reg = <0x10>;
+	};
+};
+
+&blsp_i2c10 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c10_pins &nfc_irq_pins &nfc_firmware_pins>;
+
+	nfc@2b {
+		compatible = "nxp,pn547";
+		reg = <0x2b>;
+		interrupt-parent = <&msmgpio>;
+		interrupts = <59 IRQ_TYPE_EDGE_RISING>;
+		irq-gpios = <&msmgpio 59 GPIO_ACTIVE_HIGH>;
+		ven-gpios = <&pm8941_gpios 13 GPIO_ACTIVE_HIGH>;
+		firmware-gpios = <&msmgpio 63 GPIO_ACTIVE_HIGH>;
+		wakeup-source;
 	};
 };
 

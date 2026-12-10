@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/nfc/nxp,pn547.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: NXP PN547 NFC controller
+
+maintainers:
+  - Krzysztof Kozlowski <krzysztof.kozlowski@canonical.com>
+
+description:
+  The PN547 is an NFC controller connected over I2C. The VEN and firmware
+  GPIOs control normal and firmware-download power-on sequences.
+
+properties:
+  compatible:
+    const: nxp,pn547
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  irq-gpios:
+    maxItems: 1
+    description: GPIO used to sample the active-high data-ready interrupt.
+
+  ven-gpios:
+    maxItems: 1
+    description: Active-high controller enable/reset signal.
+
+  firmware-gpios:
+    maxItems: 1
+    description: Active-high firmware-download mode signal.
+
+  wakeup-source: true
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - irq-gpios
+  - ven-gpios
+  - firmware-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        nfc@2b {
+            compatible = "nxp,pn547";
+            reg = <0x2b>;
+            interrupt-parent = <&gpio>;
+            interrupts = <59 1>;
+            irq-gpios = <&gpio 59 0>;
+            ven-gpios = <&gpio 13 0>;
+            firmware-gpios = <&gpio 63 0>;
+            wakeup-source;
+        };
+    };
